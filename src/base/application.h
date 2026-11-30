@@ -85,7 +85,7 @@ public: // -- from TDocStd_Application
 
     DEFINE_STANDARD_RTTI_INLINE(Application, XCAFApp_Application)
 
-private: // Implementation
+private:
     friend class Document;
 
     void notifyDocumentAboutToClose(Document::Identifier docIdent);

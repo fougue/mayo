@@ -23,6 +23,8 @@ private slots:
     void TextId_test();
 
     // Application
+    void Application_closeDocument_twiceIsNoOp_test();
+    void Application_closeDocument_foreignDocumentIsNoOp_test();
     void Application_documentLifecycle_test();
     void Application_entityLifecycle_test();
     void Application_destroyMultipleEntities_test();

@@ -12,6 +12,8 @@
 
 #include <TDataStd_Name.hxx>
 
+#include <gsl/util>
+
 #include <algorithm>
 
 namespace Mayo {
@@ -27,6 +29,51 @@ TDF_Label addNewShapeEntity(const DocumentPtr& doc, const char* name)
 }
 
 } // namespace
+
+void TestBase::Application_closeDocument_twiceIsNoOp_test()
+{
+    auto app = makeOccHandle<Application>();
+    DocumentPtr doc = app->newDocument();
+    SignalEmitSpy spyDocClosed(&app->signalDocumentClosed);
+
+    QCOMPARE(app->documentCount(), 1);
+    app->closeDocument(doc);
+    QCOMPARE(app->documentCount(), 0);
+    QCOMPARE(spyDocClosed.count, 1);
+
+    app->closeDocument(doc);
+    QCOMPARE(app->documentCount(), 0);
+    QCOMPARE(spyDocClosed.count, 1);
+}
+
+void TestBase::Application_closeDocument_foreignDocumentIsNoOp_test()
+{
+    auto ownerApp = makeOccHandle<Application>();
+    auto otherApp = makeOccHandle<Application>();
+    const int ownerCountBefore = ownerApp->documentCount();
+    const int otherCountBefore = otherApp->documentCount();
+    DocumentPtr doc = ownerApp->newDocument();
+    auto closeDoc = gsl::finally([&]{ ownerApp->closeDocument(doc); });
+    const int ownerCountWithDocument = ownerApp->documentCount();
+    const int otherCountWithDocument = otherApp->documentCount();
+    SignalEmitSpy spyOwnerDocClosed(&ownerApp->signalDocumentClosed);
+    SignalEmitSpy spyOtherDocClosed(&otherApp->signalDocumentClosed);
+
+    otherApp->closeDocument(doc);
+    QCOMPARE(ownerApp->documentCount(), ownerCountWithDocument);
+    QCOMPARE(otherApp->documentCount(), otherCountWithDocument);
+    QCOMPARE(spyOwnerDocClosed.count, 0);
+    QCOMPARE(spyOtherDocClosed.count, 0);
+    QVERIFY(doc->IsOpened());
+    QVERIFY(ownerApp->findIndexOfDocument(doc) >= 0);
+    QCOMPARE(otherApp->findIndexOfDocument(doc), -1);
+
+    ownerApp->closeDocument(doc);
+    QCOMPARE(ownerApp->documentCount(), ownerCountBefore);
+    QCOMPARE(otherApp->documentCount(), otherCountBefore);
+    QCOMPARE(spyOwnerDocClosed.count, 1);
+    QCOMPARE(spyOtherDocClosed.count, 0);
+}
 
 void TestBase::Application_documentLifecycle_test()
 {
