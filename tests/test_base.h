@@ -208,7 +208,16 @@ private slots:
 
     // UnitSystem
     void UnitSystem_test();
-    void UnitSystem_test_data();
+    void UnitSystem_translate_test();
+    void UnitSystem_translate_test_data();
+    void UnitSystem_translateLength_test();
+    void UnitSystem_translateLength_test_data();
+    void UnitSystem_translateArea_test();
+    void UnitSystem_translateArea_test_data();
+    void UnitSystem_translateVolume_test();
+    void UnitSystem_translateVolume_test_data();
+    void UnitSystem_milliseconds_test();
+    void UnitSystem_milliseconds_test_data();
 
     // XCaf
     void XCaf_isNull_test();

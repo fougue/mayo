@@ -129,7 +129,7 @@ static UnitSystem::TranslateResult translateImperialUK(double value, Unit unit)
     case Unit::Length:
         return { value / 25.4, "in", 25.4 };
     case Unit::Area:
-        return { value / 645.16, "in²", 654.16 };
+        return { value / 645.16, "in²", 645.16 };
     case Unit::Volume:
         return { value / 16387.064, "in³", 16387.064 };
     case Unit::Velocity:
