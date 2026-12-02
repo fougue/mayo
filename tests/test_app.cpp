@@ -252,7 +252,8 @@ void TestApp::QStringUtils_text_test_data()
 
     const QStringUtils::TextOptions opts_c_si_2 = { QLocale::c(), UnitSystem::SI, 2 };
     const QStringUtils::TextOptions opts_fr_si_2 = {
-        QLocale(QLocale::French, QLocale::France), UnitSystem::SI, 2 };
+        QLocale(QLocale::French, QLocale::France), UnitSystem::SI, 2
+    };
     QTest::newRow("c_0.1")
             << QStringUtils::text(0.1, opts_c_si_2)
             << QStringLiteral("0.1");
@@ -267,7 +268,7 @@ void TestApp::QStringUtils_text_test_data()
             << QStringLiteral("1,5");
     QTest::newRow("c_pnt0.55,4.8977,15.1445")
             << QStringUtils::text(gp_Pnt(0.55, 4.8977, 15.1445), opts_c_si_2)
-            << QStringLiteral("(0.55mm 4.9mm 15.14mm)");
+            << QStringLiteral("(0.55 4.9 15.14) mm");
 }
 
 void TestApp::RecentFiles_test()
