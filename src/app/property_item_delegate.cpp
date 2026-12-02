@@ -142,7 +142,7 @@ QString propertyValueText(const BasePropertyQuantity* prop)
     }
 
     const UnitSystem::TranslateResult trRes = IPropertyEditorFactory::unitTranslate(prop);
-    return PropertyItemDelegate::tr("%1%2")
+    return PropertyItemDelegate::tr("%1 %2")
             .arg(QStringUtils::text(trRes.value, appDefaultTextOptions()))
             .arg(trRes.strUnit);
 }
@@ -153,7 +153,7 @@ QString propertyValueText(
     )
 {
     const double trValue = prop->quantityValue() * unitTr.factor;
-    return PropertyItemDelegate::tr("%1%2")
+    return PropertyItemDelegate::tr("%1 %2")
             .arg(QStringUtils::text(trValue, appDefaultTextOptions()))
             .arg(unitTr.strUnit);
 }
