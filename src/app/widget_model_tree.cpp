@@ -30,31 +30,19 @@ Q_DECLARE_METATYPE(Mayo::DocumentTreeNode)
 
 namespace Mayo::Internal {
 
-static std::vector<WidgetModelTree::BuilderPtr>& arrayPrototypeBuilder()
-{
-    static std::vector<WidgetModelTree::BuilderPtr> vecPtrBuilder;
-    if (vecPtrBuilder.empty())
-        vecPtrBuilder.emplace_back(std::make_unique<WidgetModelTreeBuilder>()); // Fallback
-
-    return vecPtrBuilder;
-}
-
 class TreeWidget : public QTreeWidget {
 public:
     using QTreeWidget::QTreeWidget; // Inherit QTreeWidget constructors
 
-    QModelIndex indexFromItem(QTreeWidgetItem* item, int column = 0) const {
-        return QTreeWidget::indexFromItem(item, column);
-    }
-
-    QTreeWidgetItem* itemFromIndex(const QModelIndex& index) const {
-        return QTreeWidget::itemFromIndex(index);
-    }
+    // Make access public for this member functions :
+    using QTreeWidget::indexFromItem;
+    using QTreeWidget::itemFromIndex;
 
 protected:
     void mousePressEvent(QMouseEvent* event) override
     {
         if (event->buttons().testFlag(Qt::RightButton)) {
+            // NOTE Left empty for potential further usage
         }
         else {
             QTreeWidget::mousePressEvent(event);
@@ -66,7 +54,9 @@ protected:
 
 #include "ui_widget_model_tree.h"
 
-namespace Mayo::Internal {
+namespace Mayo {
+
+namespace {
 
 enum TreeItemRole {
     TreeItemTypeRole = Qt::UserRole + 1,
@@ -81,36 +71,33 @@ enum TreeItemType {
     TreeItemType_DocumentEntity = 0x10 | TreeItemType_DocumentTreeNode
 };
 
-static TreeItemType treeItemType(const QTreeWidgetItem* treeItem)
+TreeItemType treeItemType(const QTreeWidgetItem* treeItem)
 {
     const QVariant varType = treeItem->data(0, TreeItemTypeRole);
-    return varType.isValid() ?
-               static_cast<Internal::TreeItemType>(varType.toInt()) :
-               Internal::TreeItemType_Unknown
-        ;
+    return varType.isValid() ? static_cast<TreeItemType>(varType.toInt()) : TreeItemType_Unknown;
 }
 
-static DocumentPtr treeItemDocument(const QTreeWidgetItem* treeItem)
+DocumentPtr treeItemDocument(const QTreeWidgetItem* treeItem)
 {
     //Expects(treeItemType(treeItem) == TreeItemType_Document);
     const QVariant var = treeItem->data(0, TreeItemDocumentRole);
     return var.isValid() ? var.value<DocumentPtr>() : DocumentPtr();
 }
 
-static DocumentTreeNode treeItemDocumentTreeNode(const QTreeWidgetItem* treeItem)
+DocumentTreeNode treeItemDocumentTreeNode(const QTreeWidgetItem* treeItem)
 {
     //Expects(treeItemType(treeItem) & TreeItemType_DocumentTreeNode);
     const QVariant var = treeItem->data(0, TreeItemDocumentTreeNodeRole);
     return var.isValid() ? var.value<DocumentTreeNode>() : DocumentTreeNode::null();
 }
 
-static void setTreeItemDocument(QTreeWidgetItem* treeItem, const DocumentPtr& doc)
+void setTreeItemDocument(QTreeWidgetItem* treeItem, const DocumentPtr& doc)
 {
-    treeItem->setData(0, TreeItemTypeRole, Internal::TreeItemType_Document);
+    treeItem->setData(0, TreeItemTypeRole, TreeItemType_Document);
     treeItem->setData(0, TreeItemDocumentRole, QVariant::fromValue(doc));
 }
 
-static void setTreeItemDocumentTreeNode(QTreeWidgetItem* treeItem, const DocumentTreeNode& node)
+void setTreeItemDocumentTreeNode(QTreeWidgetItem* treeItem, const DocumentTreeNode& node)
 {
     const TreeItemType treeItemType =
         node.isEntity() ? TreeItemType_DocumentEntity : TreeItemType_DocumentTreeNode;
@@ -118,21 +105,27 @@ static void setTreeItemDocumentTreeNode(QTreeWidgetItem* treeItem, const Documen
     treeItem->setData(0, TreeItemDocumentTreeNodeRole, QVariant::fromValue(node));
 }
 
-static ApplicationItem toApplicationItem(const QTreeWidgetItem* treeItem)
+ApplicationItem toApplicationItem(const QTreeWidgetItem* treeItem)
 {
-    const TreeItemType type = Internal::treeItemType(treeItem);
+    const TreeItemType type = treeItemType(treeItem);
     if (type == TreeItemType_Document)
-        return ApplicationItem(Internal::treeItemDocument(treeItem));
+        return ApplicationItem(treeItemDocument(treeItem));
     else if (type & TreeItemType_DocumentTreeNode)
-        return ApplicationItem(Internal::treeItemDocumentTreeNode(treeItem));
+        return ApplicationItem(treeItemDocumentTreeNode(treeItem));
 
     return ApplicationItem();
 }
 
-} // namespace Mayo::Internal
+std::vector<WidgetModelTree::BuilderPtr>& arrayPrototypeBuilder()
+{
+    static std::vector<WidgetModelTree::BuilderPtr> vecPtrBuilder;
+    if (vecPtrBuilder.empty())
+        vecPtrBuilder.emplace_back(std::make_unique<WidgetModelTreeBuilder>()); // Fallback
 
+    return vecPtrBuilder;
+}
 
-namespace Mayo {
+} // namespace
 
 WidgetModelTree::WidgetModelTree(QWidget* widget)
     : QWidget(widget),
@@ -140,7 +133,7 @@ WidgetModelTree::WidgetModelTree(QWidget* widget)
 {
     m_ui->setupUi(this);
     m_ui->treeWidget_Model->setUniformRowHeights(true);
-    for (const BuilderPtr& ptrBuilder : Internal::arrayPrototypeBuilder()) {
+    for (const BuilderPtr& ptrBuilder : arrayPrototypeBuilder()) {
         m_vecBuilder.push_back(ptrBuilder->clone());
         m_vecBuilder.back()->setTreeWidget(m_ui->treeWidget_Model);
     }
@@ -152,7 +145,7 @@ WidgetModelTree::WidgetModelTree(QWidget* widget)
         idBtnRemove, mayoTheme()->icon(Theme::Icon::Cross), tr("Remove from document")
     );
     modelTreeBtns->setButtonDetection(
-        idBtnRemove, Internal::TreeItemTypeRole, QVariant{Internal::TreeItemType_DocumentEntity}
+        idBtnRemove, TreeItemTypeRole, QVariant{TreeItemType_DocumentEntity}
     );
     modelTreeBtns->setButtonDisplayColumn(idBtnRemove, 0);
     modelTreeBtns->setButtonDisplayModes(idBtnRemove, ItemViewButtons::DisplayOnDetection);
@@ -165,7 +158,7 @@ WidgetModelTree::WidgetModelTree(QWidget* widget)
         this, [=](int btnId, const QModelIndex& index) {
             if (btnId == idBtnRemove && index.isValid()) {
                 const QTreeWidgetItem* treeItem = m_ui->treeWidget_Model->itemFromIndex(index);
-                const DocumentTreeNode entityNode = Internal::treeItemDocumentTreeNode(treeItem);
+                const DocumentTreeNode entityNode = treeItemDocumentTreeNode(treeItem);
                 entityNode.document()->destroyEntity(entityNode.id());
             }
     });
@@ -222,7 +215,7 @@ WidgetModelTree_UserActions WidgetModelTree::createUserActions(QObject* parent)
     WidgetModelTree_UserActions userActions;
     std::vector<WidgetModelTree_UserActions::FunctionSyncItems> vecFnSyncItems;
     for (const BuilderPtr& builder : m_vecBuilder) {
-        const WidgetModelTree_UserActions subUserActions = builder->createUserActions(parent);
+        WidgetModelTree_UserActions subUserActions = builder->createUserActions(parent);
         for (QAction* action : subUserActions.items)
             userActions.items.push_back(action);
 
@@ -239,39 +232,39 @@ WidgetModelTree_UserActions WidgetModelTree::createUserActions(QObject* parent)
 
 void WidgetModelTree::addPrototypeBuilder(BuilderPtr builder)
 {
-    Internal::arrayPrototypeBuilder().push_back(std::move(builder));
+    arrayPrototypeBuilder().push_back(std::move(builder));
 }
 
 DocumentTreeNode WidgetModelTree::documentTreeNode(const QTreeWidgetItem* treeItem)
 {
-    return Internal::treeItemDocumentTreeNode(treeItem);
+    return treeItemDocumentTreeNode(treeItem);
 }
 
 void WidgetModelTree::setDocumentTreeNode(QTreeWidgetItem* treeItem, const DocumentTreeNode& node)
 {
-    Internal::setTreeItemDocumentTreeNode(treeItem, node);
+    setTreeItemDocumentTreeNode(treeItem, node);
 }
 
 void WidgetModelTree::setDocument(QTreeWidgetItem* treeItem, const DocumentPtr& doc)
 {
-    Internal::setTreeItemDocument(treeItem, doc);
+    setTreeItemDocument(treeItem, doc);
 }
 
 bool WidgetModelTree::holdsDocument(const QTreeWidgetItem* treeItem)
 {
-    return Internal::treeItemType(treeItem) == Internal::TreeItemType_Document;
+    return treeItemType(treeItem) == TreeItemType_Document;
 }
 
 bool WidgetModelTree::holdsDocumentTreeNode(const QTreeWidgetItem* treeItem)
 {
-    return Internal::treeItemType(treeItem) & Internal::TreeItemType_DocumentTreeNode;
+    return treeItemType(treeItem) & TreeItemType_DocumentTreeNode;
 }
 
 void WidgetModelTree::onDocumentAdded(const DocumentPtr& doc)
 {
     auto treeItem = this->findSupportBuilder(doc)->createTreeItem(doc);
-    Internal::setTreeItemDocument(treeItem, doc);
-    Q_ASSERT(Internal::treeItemDocument(treeItem) == doc);
+    setTreeItemDocument(treeItem, doc);
+    Q_ASSERT(treeItemDocument(treeItem) == doc);
     m_ui->treeWidget_Model->addTopLevelItem(treeItem);
 }
 
@@ -291,7 +284,7 @@ QTreeWidgetItem* WidgetModelTree::loadDocumentEntity(const DocumentTreeNode& nod
 {
     Expects(node.isEntity());
     auto treeItem = this->findSupportBuilder(node)->createTreeItem(node);
-    Internal::setTreeItemDocumentTreeNode(treeItem, node);
+    setTreeItemDocumentTreeNode(treeItem, node);
     return treeItem;
 }
 
@@ -299,7 +292,7 @@ QTreeWidgetItem* WidgetModelTree::findTreeItem(const DocumentPtr& doc) const
 {
     for (int i = 0; i < m_ui->treeWidget_Model->topLevelItemCount(); ++i) {
         QTreeWidgetItem* treeItem = m_ui->treeWidget_Model->topLevelItem(i);
-        if (Internal::treeItemDocument(treeItem) == doc)
+        if (treeItemDocument(treeItem) == doc)
             return treeItem;
     }
 
@@ -309,11 +302,12 @@ QTreeWidgetItem* WidgetModelTree::findTreeItem(const DocumentPtr& doc) const
 QTreeWidgetItem* WidgetModelTree::findTreeItem(const DocumentTreeNode& node) const
 {
     QTreeWidgetItem* treeItemDoc = this->findTreeItem(node.document());
-    if (treeItemDoc) {
-        for (QTreeWidgetItemIterator it(treeItemDoc); *it; ++it) {
-            if (Internal::treeItemDocumentTreeNode(*it) == node)
-                return *it;
-        }
+    if (!treeItemDoc)
+        return nullptr;
+
+    for (QTreeWidgetItemIterator it(treeItemDoc); *it; ++it) {
+        if (treeItemDocumentTreeNode(*it) == node)
+            return *it;
     }
 
     return nullptr;
@@ -368,12 +362,12 @@ void WidgetModelTree::onTreeWidgetDocumentSelectionChanged(
     vecDeselected.reserve(listDeselectedIndex.size());
     for (const QModelIndex& index : listSelectedIndex) {
         const QTreeWidgetItem* treeItem = m_ui->treeWidget_Model->itemFromIndex(index);
-        vecSelected.push_back(Internal::toApplicationItem(treeItem));
+        vecSelected.push_back(toApplicationItem(treeItem));
     }
 
     for (const QModelIndex& index : listDeselectedIndex) {
         const QTreeWidgetItem* treeItem = m_ui->treeWidget_Model->itemFromIndex(index);
-        vecDeselected.push_back(Internal::toApplicationItem(treeItem));
+        vecDeselected.push_back(toApplicationItem(treeItem));
     }
 
     m_guiApp->selectionModel()->add(vecSelected);
@@ -444,7 +438,7 @@ void WidgetModelTree::onTreeModelDataChanged(
         if (checkState == CheckState::Partially)
             return;
 
-        const QVariant var = indexItem.data(Internal::TreeItemDocumentTreeNodeRole);
+        const QVariant var = indexItem.data(TreeItemDocumentTreeNodeRole);
         auto treeNode = var.isValid() ? var.value<DocumentTreeNode>() : DocumentTreeNode::null();
         if (!treeNode.isValid())
             return;
@@ -472,7 +466,7 @@ void WidgetModelTree::onNodesVisibilityChanged(
     auto localMapNodeId = mapNodeId;
     for (QTreeWidgetItemIterator it(treeItemDoc); *it; ++it) {
         QTreeWidgetItem* treeItem = *it;
-        const DocumentTreeNode docTreeNode = Internal::treeItemDocumentTreeNode(treeItem);
+        const DocumentTreeNode docTreeNode = treeItemDocumentTreeNode(treeItem);
         auto itNodeVisibleState = localMapNodeId.find(docTreeNode.id());
         if (itNodeVisibleState != localMapNodeId.cend()) {
             treeItem->setCheckState(0, QtCoreUtils::toQtCheckState(itNodeVisibleState->second));
