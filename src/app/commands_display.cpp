@@ -13,12 +13,17 @@
 #include "../qtcommon/qstring_conv.h"
 #include "app_module.h"
 #include "app_module_properties.h"
+#include "item_selection.h"
+#include "selection_history.h"
 #include "theme.h"
+#include "widget_model_tree.h"
 
 #include <V3d_View.hxx>
 #include <QtCore/QSignalBlocker>
 #include <QActionGroup> // WARNING Qt5 <QtWidgets/...> / Qt6 <QtGui/...>
 #include <QtWidgets/QMenu>
+
+#include <vector>
 
 namespace Mayo {
 
@@ -311,6 +316,250 @@ void CommandTurnViewClockWise::execute()
     auto ctrl = this->context()->v3dViewController(this->currentGuiDocument());
     if (ctrl)
         ctrl->turn(V3d_Z, increment);
+}
+
+QKeySequence hideSelectionShortcut()
+{
+    // Command+H hides the application on macOS, so those letters are bound to the Control key.
+#if defined(Q_OS_MACOS)
+    return Qt::META | Qt::Key_H;
+#else
+    return Qt::CTRL | Qt::Key_H;
+#endif
+}
+
+QKeySequence showOnlySelectionShortcut()
+{
+#if defined(Q_OS_MACOS)
+    return Qt::META | Qt::SHIFT | Qt::Key_H;
+#else
+    return Qt::CTRL | Qt::SHIFT | Qt::Key_H;
+#endif
+}
+
+QKeySequence selectParentShortcut()
+{
+    // Qt::CTRL is Command on macOS and Control on Windows and Linux.
+    // Command+Up is Finder's shortcut for the enclosing folder. Control+Up on macOS is Mission Control.
+    return Qt::CTRL | Qt::Key_Up;
+}
+
+QKeySequence previousSelectionShortcut()
+{
+    return Qt::CTRL | Qt::Key_Down;
+}
+
+QKeySequence nextSelectionShortcut()
+{
+    return Qt::CTRL | Qt::SHIFT | Qt::Key_Down;
+}
+
+namespace {
+
+bool selectionCanBeHidden(const GuiDocument* guiDoc)
+{
+    for (TreeNodeId nodeId : guiDoc->selectedNodeIds()) {
+        if (guiDoc->nodeVisibleState(nodeId) != CheckState::Off)
+            return true;
+    }
+
+    return false;
+}
+
+} // namespace
+
+CommandHideSelection::CommandHideSelection(IAppContext* context)
+    : BaseCommandDisplay(context)
+{
+    auto action = this->createAction();
+    action->setText(Command::tr("Hide Selection"));
+    action->setToolTip(Command::tr("Hide the selected items"));
+    action->setIcon(mayoTheme()->icon(Theme::Icon::VisibilityHideSelection));
+    action->setShortcut(hideSelectionShortcut());
+}
+
+void CommandHideSelection::execute()
+{
+    GuiDocument* guiDoc = this->currentGuiDocument();
+    if (guiDoc)
+        guiDoc->hideNodes(guiDoc->selectedNodeIds());
+}
+
+bool CommandHideSelection::getEnabledStatus() const
+{
+    const GuiDocument* guiDoc = this->currentGuiDocument();
+    return BaseCommandDisplay::getEnabledStatus() && guiDoc && selectionCanBeHidden(guiDoc);
+}
+
+CommandShowOnlySelection::CommandShowOnlySelection(IAppContext* context)
+    : BaseCommandDisplay(context)
+{
+    auto action = this->createAction();
+    action->setText(Command::tr("Show Only Selection"));
+    action->setToolTip(Command::tr("Show the selected items and hide the others"));
+    action->setIcon(mayoTheme()->icon(Theme::Icon::VisibilityShowSelectionOnly));
+    action->setShortcut(showOnlySelectionShortcut());
+}
+
+void CommandShowOnlySelection::execute()
+{
+    GuiDocument* guiDoc = this->currentGuiDocument();
+    if (guiDoc)
+        guiDoc->showOnlyNodes(guiDoc->selectedNodeIds());
+}
+
+bool CommandShowOnlySelection::getEnabledStatus() const
+{
+    const GuiDocument* guiDoc = this->currentGuiDocument();
+    return BaseCommandDisplay::getEnabledStatus() && guiDoc && !guiDoc->selectedNodeIds().empty();
+}
+
+CommandUndoVisibilityChange::CommandUndoVisibilityChange(IAppContext* context)
+    : BaseCommandDisplay(context)
+{
+    auto action = this->createAction();
+    action->setText(Command::tr("Undo Visibility"));
+    action->setToolTip(Command::tr("Undo the last show/hide change"));
+    // Text fields accept this shortcut themselves, so editing keeps its own undo
+    action->setShortcut(QKeySequence::StandardKey::Undo);
+}
+
+void CommandUndoVisibilityChange::execute()
+{
+    GuiDocument* guiDoc = this->currentGuiDocument();
+    if (guiDoc)
+        guiDoc->undoVisibilityChange();
+}
+
+bool CommandUndoVisibilityChange::getEnabledStatus() const
+{
+    const GuiDocument* guiDoc = this->currentGuiDocument();
+    return BaseCommandDisplay::getEnabledStatus() && guiDoc && guiDoc->canUndoVisibilityChange();
+}
+
+CommandRedoVisibilityChange::CommandRedoVisibilityChange(IAppContext* context)
+    : BaseCommandDisplay(context)
+{
+    auto action = this->createAction();
+    action->setText(Command::tr("Redo Visibility"));
+    action->setToolTip(Command::tr("Redo the last show/hide change"));
+    action->setShortcut(QKeySequence::StandardKey::Redo);
+}
+
+void CommandRedoVisibilityChange::execute()
+{
+    GuiDocument* guiDoc = this->currentGuiDocument();
+    if (guiDoc)
+        guiDoc->redoVisibilityChange();
+}
+
+bool CommandRedoVisibilityChange::getEnabledStatus() const
+{
+    const GuiDocument* guiDoc = this->currentGuiDocument();
+    return BaseCommandDisplay::getEnabledStatus() && guiDoc && guiDoc->canRedoVisibilityChange();
+}
+
+CommandClearSelection::CommandClearSelection(IAppContext* context)
+    : BaseCommandDisplay(context)
+{
+    auto action = this->createAction();
+    action->setText(Command::tr("Deselect All"));
+    action->setToolTip(Command::tr("Clear the selection"));
+    action->setShortcut(Qt::Key_Escape);
+    this->widgetMain()->addAction(action);
+}
+
+void CommandClearSelection::execute()
+{
+    if (auto* modelTree = this->widgetMain()->findChild<WidgetModelTree*>()) {
+        if (modelTree->searchBoxHasFocus()) {
+            modelTree->closeSearch();
+            return;
+        }
+    }
+
+    clearApplicationSelection(this->guiApp());
+}
+
+CommandSelectParent::CommandSelectParent(IAppContext* context)
+    : BaseCommandDisplay(context)
+{
+    auto action = this->createAction();
+    action->setText(Command::tr("Select Parent"));
+    action->setToolTip(Command::tr(
+        "Select the parent of the selection, or the nearest shared parent when several items are selected"
+    ));
+    action->setShortcut(selectParentShortcut());
+}
+
+void CommandSelectParent::execute()
+{
+    GuiApplication* guiApp = this->guiApp();
+    const ApplicationItem parentItem = parentOfSelectedItems(guiApp->selectionModel()->selectedItems());
+    if (!parentItem.isValid())
+        return;
+
+    const std::vector<ApplicationItem> items{ parentItem };
+    replaceApplicationSelection(guiApp, items);
+}
+
+bool CommandSelectParent::getEnabledStatus() const
+{
+    if (!BaseCommandDisplay::getEnabledStatus())
+        return false;
+
+    return parentOfSelectedItems(this->guiApp()->selectionModel()->selectedItems()).isValid();
+}
+
+namespace {
+
+SelectionHistory* selectionHistoryOf(QWidget* mainWidget)
+{
+    return mainWidget ? mainWidget->findChild<SelectionHistory*>() : nullptr;
+}
+
+} // namespace
+
+CommandPreviousSelection::CommandPreviousSelection(IAppContext* context)
+    : BaseCommandDisplay(context)
+{
+    auto action = this->createAction();
+    action->setText(Command::tr("Previous Selection"));
+    action->setToolTip(Command::tr("Go back to the previous selection. Show and hide changes stay on their own undo stack"));
+    action->setShortcut(previousSelectionShortcut());
+}
+
+void CommandPreviousSelection::execute()
+{
+    if (SelectionHistory* history = selectionHistoryOf(this->widgetMain()))
+        history->goBack();
+}
+
+bool CommandPreviousSelection::getEnabledStatus() const
+{
+    const SelectionHistory* history = selectionHistoryOf(this->widgetMain());
+    return BaseCommandDisplay::getEnabledStatus() && history && history->canGoBack();
+}
+
+CommandNextSelection::CommandNextSelection(IAppContext* context)
+    : BaseCommandDisplay(context)
+{
+    auto action = this->createAction();
+    action->setText(Command::tr("Next Selection"));
+    action->setToolTip(Command::tr("Go forward to the selection that was left with Previous Selection"));
+    action->setShortcut(nextSelectionShortcut());
+}
+
+void CommandNextSelection::execute()
+{
+    if (SelectionHistory* history = selectionHistoryOf(this->widgetMain()))
+        history->goForward();
+}
+
+bool CommandNextSelection::getEnabledStatus() const
+{
+    const SelectionHistory* history = selectionHistoryOf(this->widgetMain());
+    return BaseCommandDisplay::getEnabledStatus() && history && history->canGoForward();
 }
 
 } // namespace Mayo
