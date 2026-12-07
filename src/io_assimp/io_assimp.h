@@ -7,8 +7,6 @@
 #include "../base/property.h"
 #include <common/mayo_config.h>
 
-#include <memory>
-
 namespace Mayo::IO {
 
 // Provides factory for Assimp-based Reader objects

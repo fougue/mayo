@@ -7,6 +7,7 @@
 #include "io_assimp_reader.h"
 
 #include <assimp/version.h>
+#include <fmt/format.h>
 
 namespace Mayo::IO {
 
@@ -48,14 +49,13 @@ std::string_view AssimpLib::strVersion()
     static std::string str;
 
     if (str.empty()) {
-        str += std::to_string(aiGetVersionMajor())
-               + "." + std::to_string(aiGetVersionMinor())
+        const std::string strVerPatch =
 #ifdef MAYO_HAVE_ASSIMP_aiGetVersionPatch
-               + "." + std::to_string(aiGetVersionPatch())
+            std::to_string(aiGetVersionPatch());
 #else
-               + ".?"
+            "?";
 #endif
-            ;
+        str = fmt::format("{0}.{1}.{2}", aiGetVersionMajor(), aiGetVersionMinor(), strVerPatch);
     }
 
     return str;
@@ -88,10 +88,10 @@ std::string_view AssimpLib::strVersionDetails()
 #endif
         }
 
-        str += "rev:" + std::to_string(aiGetVersionRevision())
-               + " branch:" + (!strBranchName.empty() ? strBranchName : "?")
-               + " flags:" + strCompileFlags
-            ;
+        str = fmt::format(
+            "rev:{0} branch:{1} flags:{2}",
+            aiGetVersionRevision(), !strBranchName.empty() ? strBranchName : "?", strCompileFlags
+        );
     }
 
     return str;
