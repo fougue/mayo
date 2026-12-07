@@ -10,6 +10,7 @@
 #include "../io_assimp/io_assimp.h"
 #include "../io_dxf/io_dxf.h"
 #include "../io_image/io_image.h"
+#include "../io_lib3mf/io_lib3mf.h"
 #include "../io_occ/io_occ.h"
 #include "../io_off/io_off_reader.h"
 #include "../io_off/io_off_writer.h"
@@ -331,6 +332,9 @@ static int runApp(QCoreApplication* qtApp)
     appModule->addLibraryInfo(
         IO::AssimpLib::strName(), IO::AssimpLib::strVersion(), IO::AssimpLib::strVersionDetails()
     );
+    appModule->addLibraryInfo(
+        IO::Lib3mf::strName(), IO::Lib3mf::strVersion(), IO::Lib3mf::strVersionDetails()
+    );
 
     {
         // Load translation files
@@ -368,6 +372,7 @@ static int runApp(QCoreApplication* qtApp)
     ioSystem->addFactoryReader(std::make_unique<IO::OccFactoryReader>());
     ioSystem->addFactoryReader(std::make_unique<IO::OffFactoryReader>());
     ioSystem->addFactoryReader(std::make_unique<IO::PlyFactoryReader>());
+    ioSystem->addFactoryReader(IO::Lib3mfFactoryReader::create());
     ioSystem->addFactoryReader(IO::AssimpFactoryReader::create());
     ioSystem->addFactoryWriter(std::make_unique<IO::OccFactoryWriter>());
     ioSystem->addFactoryWriter(std::make_unique<IO::OffFactoryWriter>());

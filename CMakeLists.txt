@@ -67,6 +67,7 @@ math(EXPR Mayo_TargetArchBitSize "8 * ${CMAKE_SIZEOF_VOID_P}")
 
 option(Mayo_BuildTests "Build Mayo testing suite" OFF)
 option(Mayo_BuildPluginAssimp "Build plugin to import/export mesh files supported by Assimp" OFF)
+option(Mayo_BuildPluginLib3MF "Build plugin to import/export 3MF files with lib3MF" OFF)
 if(WIN32)
     set(Mayo_PostBuildCopyRuntimeDLLs_DefaultValue OFF)
     if(CMAKE_GENERATOR MATCHES "Visual Studio")
@@ -431,6 +432,34 @@ if(assimp_FOUND)
     else()
         message(STATUS "Assimp function aiGetVersionPatch() not available")
     endif()
+endif()
+
+##########
+# lib3MF plugin
+##########
+
+if(Mayo_BuildPluginLib3MF)
+    # Lib3fmReader uses Poly_MergeNodesTool which is provided by OCCT >= 7.6.0
+    if(OpenCASCADE_VERSION VERSION_GREATER_EQUAL 7.6.0)
+        find_package(lib3mf)
+        if(NOT lib3mf_FOUND)
+            message(WARNING "lib3MF library not found")
+        endif()
+    else()
+        message(STATUS "lib3MF reader disabled because OpenCascade < v7.6")
+    endif()
+endif()
+
+if(lib3mf_FOUND)
+    message(STATUS "lib3mf version ${lib3mf_VERSION}")
+    set(MAYO_HAVE_LIB3MF 1)
+
+    file(GLOB MayoPluginLib3MF_HeaderFiles ${PROJECT_SOURCE_DIR}/src/io_lib3mf/*.h)
+    file(GLOB MayoPluginLib3MF_SourceFiles ${PROJECT_SOURCE_DIR}/src/io_lib3mf/*.cpp)
+    list(APPEND MayoIO_HeaderFiles ${MayoPluginLib3MF_HeaderFiles})
+    list(APPEND MayoIO_SourceFiles ${MayoPluginLib3MF_SourceFiles})
+
+    list(APPEND MayoIO_LinkLibraries lib3mf::lib3mf)
 endif()
 
 ##########
