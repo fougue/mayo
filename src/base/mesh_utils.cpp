@@ -27,7 +27,7 @@ namespace {
 
 double triangleSignedVolume(const gp_XYZ& p1, const gp_XYZ& p2, const gp_XYZ& p3)
 {
-    return p1.Dot(p2.Crossed(p3)) / 6.0f;
+    return p1.Dot(p2.Crossed(p3)) / 6.0;
 }
 
 double triangleArea(const gp_XYZ& p1, const gp_XYZ& p2, const gp_XYZ& p3)
@@ -55,10 +55,10 @@ double triangulationVolume(const OccHandle<Poly_Triangulation>& triangulation)
         int v1, v2, v3;
         tri.Get(v1, v2, v3);
         volume += MeshUtils::triangleSignedVolume(
-                    triangulation->Node(v1).Coord(),
-                    triangulation->Node(v2).Coord(),
-                    triangulation->Node(v3).Coord()
-            );
+            triangulation->Node(v1).Coord(),
+            triangulation->Node(v2).Coord(),
+            triangulation->Node(v3).Coord()
+        );
     }
 
     return std::abs(volume);
@@ -75,10 +75,10 @@ double triangulationArea(const OccHandle<Poly_Triangulation>& triangulation)
         int v1, v2, v3;
         tri.Get(v1, v2, v3);
         area += MeshUtils::triangleArea(
-                    triangulation->Node(v1).Coord(),
-                    triangulation->Node(v2).Coord(),
-                    triangulation->Node(v3).Coord()
-            );
+            triangulation->Node(v1).Coord(),
+            triangulation->Node(v2).Coord(),
+            triangulation->Node(v3).Coord()
+        );
     }
 
     return area;
