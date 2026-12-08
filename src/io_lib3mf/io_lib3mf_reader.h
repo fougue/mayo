@@ -32,23 +32,8 @@ public:
 private:
     struct TransferContext;
 
-    struct ObjectProperty {
-        Lib3MF_uint32 resourceId = 0;
-        Lib3MF_uint32 propertyId = 0;
-    };
-
-    static std::optional<ObjectProperty> getMeshObjectProperty(const Lib3MF::PMeshObject& mesh);
-
     TDF_Label createObjectLabel(
         TransferContext& ctx, Lib3MF_uint32 objectId, const Lib3MF::sTransform& bake
-    );
-
-    void applyObjectAppearance(
-        TransferContext& ctx, TDF_Label label, const Lib3MF::PMeshObject& mesh
-    );
-
-    static TDF_Label createBaseMaterial(
-        TransferContext& ctx, const ObjectProperty& objProp,  const std::string& name, const Quantity_ColorRGBA& color
     );
 
     static TopoDS_Face createOccFaceMesh(

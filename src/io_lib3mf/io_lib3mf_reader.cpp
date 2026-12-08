@@ -7,6 +7,7 @@
 
 #include "../base/brep_utils.h"
 #include "../base/caf_utils.h"
+#include "../base/cpp_utils.h"
 #include "../base/document.h"
 #include "../base/math_const.h"
 #include "../base/math_utils.h"
@@ -44,7 +45,7 @@ namespace {
 
 double getUnitScale(Lib3MF::eModelUnit unit)
 {
-    // lib3MF model units converted to OCCT's millimetre convention.
+    // lib3MF model units converted to OCCT's millimetre convention
     switch (unit) {
     case Lib3MF::eModelUnit::MicroMeter: return 0.001;
     case Lib3MF::eModelUnit::MilliMeter: return 1.;
@@ -169,6 +170,27 @@ Quantity_ColorRGBA toOccColor(const Lib3MF::sColor& c)
     };
 }
 
+void lib3mfReadProgressCallback(
+    bool* abortTask,
+    Lib3MF_double progressValue,
+    Lib3MF::eProgressIdentifier /*progressId*/,
+    Lib3MF_pvoid userData
+    )
+{
+    if (abortTask)
+        *abortTask = false;
+
+    if (!userData)
+        return;
+
+    auto progress = reinterpret_cast<TaskProgress*>(userData);
+    if (abortTask && progress->isAbortRequested())
+        *abortTask = true;
+
+    if (progressValue >= 0.)
+        progress->setValue(progressValue * 100.);
+}
+
 } // namespace
 
 // State shared by the recursive object conversion in transfer()
@@ -183,15 +205,9 @@ struct Lib3mfReader::TransferContext
 
     // Objects being converted, to detect cyclic component references in invalid files
     std::unordered_set<Lib3MF_uint32> resolving;
-
-    // 3MF resource ID -> XCAF material label
-    //std::unordered_map<Lib3mfReader::ObjectProperty, TDF_Label> materials;
-
-    // 3MF texture resource ID -> OCCT image texture
-    std::unordered_map<Lib3MF_uint32, OccHandle<Image_Texture>> textures;
 };
 
-bool Lib3mfReader::readFile(const FilePath& filepath, TaskProgress* /*progress*/)
+bool Lib3mfReader::readFile(const FilePath& filepath, TaskProgress* progress)
 {
     m_model.reset();
     m_baseFilename = filepath.stem();
@@ -205,6 +221,7 @@ bool Lib3mfReader::readFile(const FilePath& filepath, TaskProgress* /*progress*/
             return false;
         }
 
+        reader->SetProgressCallback(&lib3mfReadProgressCallback, progress);
         reader->ReadFromFile(filepath.u8string());
         return true;
     }
@@ -317,20 +334,6 @@ NCollection_Sequence<TDF_Label> Lib3mfReader::transfer(DocumentPtr doc, TaskProg
     return result;
 }
 
-std::optional<Lib3mfReader::ObjectProperty>
-Lib3mfReader::getMeshObjectProperty(const Lib3MF::PMeshObject& mesh)
-{
-    if (!mesh)
-        return std::nullopt;
-
-    ObjectProperty property;
-    const bool isValid = mesh->GetObjectLevelProperty(property.resourceId, property.propertyId);
-    if (!isValid)
-        return std::nullopt;
-
-    return property;
-}
-
 // Returns the XCAF label of a 3MF object (mesh or components), or a null label on failure.
 // `bake` is the transform, applied after the object's own coordinates, that has to be baked in the
 // geometry: identity gives the shared prototype of the object, anything else a dedicated copy of
@@ -426,85 +429,6 @@ TDF_Label Lib3mfReader::createObjectLabel(
         ctx.prototypes.emplace(objectId, label);
 
     return label;
-}
-
-void Lib3mfReader::applyObjectAppearance(
-        TransferContext& ctx, TDF_Label label, const Lib3MF::PMeshObject& mesh
-    )
-{
-#if 0
-    const std::optional<ObjectProperty> property = getMeshObjectProperty(mesh);
-    if (!property.has_value())
-        return;
-
-    auto xcaf = ctx.xcaf;
-    const auto propertyType = m_model->GetPropertyTypeByID(property->resourceId);
-    if (propertyType == Lib3MF::ePropertyType::Colors) {
-        const auto group = m_model->GetColorGroupByID(property->resourceId);
-        if (!group)
-            return;
-
-        const Quantity_ColorRGBA color = toOccColor(group->GetColor(property->propertyId));
-        xcaf->colorTool()->SetColor(label, color, XCAFDoc_ColorSurf);
-    }
-    else if (propertyType == Lib3MF::ePropertyType::BaseMaterial) {
-        const auto group = m_model->GetBaseMaterialGroupByID(property->resourceId);
-        if (!group)
-            return;
-
-        const Quantity_ColorRGBA color = toOccColor(group->GetDisplayColor(property->propertyId));
-
-        const std::string name = group->GetName(property->propertyId);
-
-        const TDF_Label materialLabel = createBaseMaterial(ctx, *property, name, color);
-
-        if (!materialLabel.IsNull())
-            xcaf->visMaterialTool()->SetShapeMaterial(label, materialLabel);
-    }
-    else if (propertyType == Lib3MF::ePropertyType::TexCoord) {
-        const auto group = m_model->GetTexture2DGroupByID(property->resourceId);
-        if (!group)
-            return;
-
-        // The texture material is created using the corresponding
-        // Texture2D resource and cached by its resource ID
-        const TDF_Label materialLabel = createTextureMaterial(ctx, property, group);
-        if (!materialLabel.IsNull())
-            xcaf->visMaterialTool()->SetShapeMaterial(label, materialLabel);
-    }
-#endif
-}
-
-TDF_Label Lib3mfReader::createBaseMaterial(
-        TransferContext& ctx,
-        const ObjectProperty& objProp,
-        const std::string& name,
-        const Quantity_ColorRGBA& color
-    )
-{
-    return {};
-#if 0
-    const auto it = ctx.materials.find(objProp.resourceId);
-    if (it != ctx.materials.end())
-        return it->second;
-
-    auto material = makeOccHandle<XCAFDoc_VisMaterial>();
-
-    XCAFDoc_VisMaterialPBR pbr;
-    pbr.BaseColor = color;
-    pbr.Metallic = 0.f;
-    pbr.Roughness = 0.8f;
-
-    material->SetPbrMaterial(pbr);
-
-    const TDF_Label label = ctx.xcaf->visMaterialTool()->AddMaterial(material, to_OccAsciiString(name));
-    if (!label.IsNull()) {
-        const auto key = std::make_pair(objProp.resourceId, objProp.propertyId);
-        ctx.materials.emplace(key, label);
-    }
-
-    return label;
-#endif
 }
 
 TopoDS_Face Lib3mfReader::createOccFaceMesh(
