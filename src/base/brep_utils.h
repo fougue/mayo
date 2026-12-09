@@ -10,6 +10,7 @@
 
 #include <Poly_Polygon3D.hxx>
 #include <Poly_Triangulation.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopExp_Explorer.hxx>
