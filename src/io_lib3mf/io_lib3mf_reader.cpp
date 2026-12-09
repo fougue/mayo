@@ -18,17 +18,19 @@
 #include "../base/xcaf.h"
 
 #include <gp_Quaternion.hxx>
-#include <Image_Texture.hxx>
 #include <Poly_MergeNodesTool.hxx>
 #include <Poly_Triangulation.hxx>
+#include <RWMesh_CafReader.hxx>
+#include <RWMesh_NodeAttributes.hxx>
 #include <TDataStd_Name.hxx>
+#include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <XCAFDoc_VisMaterial.hxx>
 
 #include <gsl/util>
+#include <cmath>
 #include <exception>
 #include <string>
-#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -166,26 +168,78 @@ Lib3MF::PObject toObject(Lib3MF::PResource resource)
 Quantity_ColorRGBA toOccColor(const Lib3MF::sColor& c)
 {
     return Quantity_ColorRGBA{
-        c.m_Red/255.f, c.m_Green/255.f, c.m_Blue/255.f, c.m_Alpha/255.f
+        Quantity_Color{c.m_Red/255.f, c.m_Green/255.f, c.m_Blue/255.f, Quantity_TOC_sRGB},
+        c.m_Alpha/255.f
     };
 }
 
+class Lib3mfCafBuilder : public RWMesh_CafReader {
+public:
+    void addRoot(const TopoDS_Shape& shape)
+    {
+        if (!shape.IsNull())
+            myRootShapes.Append(shape);
+    }
+
+    void setAttributes(const TopoDS_Shape& shape, const RWMesh_NodeAttributes& attributes)
+    {
+        if (shape.IsNull())
+            return;
+
+        // RWMesh_CafReader looks up product attributes using the shape without
+        // location. It separately looks up instance attributes using the
+        // located shape, when one exists.
+        const TopoDS_Shape productShape = shape.Located(TopLoc_Location{});
+        this->bindAttributes(productShape, attributes);
+
+        if (!shape.Location().IsIdentity())
+            this->bindAttributes(shape, attributes);
+    }
+
+    NCollection_Sequence<TDF_Label> build()
+    {
+        auto doc = DocumentPtr::DownCast(this->Document());
+
+        const NCollection_Sequence<TDF_Label> seqMark = doc->xcaf().topLevelFreeShapes();
+
+        // Use OCCT's own XDE population logic: names, styles, assembly references, component reuse
+        // and UpdateAssemblies()
+        this->fillDocument();
+
+        return doc->xcaf().diffTopLevelFreeShapes(seqMark);
+    }
+
+private:
+    void bindAttributes(const TopoDS_Shape& shape, const RWMesh_NodeAttributes& attributes)
+    {
+        if (myAttribMap.IsBound(shape))
+            myAttribMap.UnBind(shape);
+
+        myAttribMap.Bind(shape, attributes);
+    }
+
+    // Pure virtual function in RWMesh_CafReader
+    bool performMesh(
+            std::istream&, const TCollection_AsciiString&, const Message_ProgressRange&, const bool
+        ) override
+    {
+        return false;
+    }
+};
+
 void lib3mfReadProgressCallback(
-    bool* abortTask,
-    Lib3MF_double progressValue,
-    Lib3MF::eProgressIdentifier /*progressId*/,
-    Lib3MF_pvoid userData
+        bool* abort, double progressValue, Lib3MF::eProgressIdentifier /*id*/, void* userData
     )
 {
-    if (abortTask)
-        *abortTask = false;
+    if (abort)
+        *abort = false;
 
     if (!userData)
         return;
 
     auto progress = reinterpret_cast<TaskProgress*>(userData);
-    if (abortTask && progress->isAbortRequested())
-        *abortTask = true;
+    if (abort && progress->isAbortRequested())
+        *abort = true;
 
     if (progressValue >= 0.)
         progress->setValue(progressValue * 100.);
@@ -196,12 +250,15 @@ void lib3mfReadProgressCallback(
 // State shared by the recursive object conversion in transfer()
 struct Lib3mfReader::TransferContext
 {
-    const XCaf* xcaf{nullptr};
-    double unitScale = 1.;
+    //const XCaf* xcaf{nullptr};
+    Lib3mfCafBuilder* builder{nullptr};
+
+    double unitScale{1.};
     Lib3MF::sTransform identity;
 
-    // XCAF "prototypes" (one label per 3MF object), reused by every instance of the object
-    std::unordered_map<Lib3MF_uint32, TDF_Label> prototypes;
+    // One OCCT prototype shape per 3MF object. Located occurrences are created from this shared,
+    // location-free prototype by RWMesh_CafReader
+    std::unordered_map<Lib3MF_uint32, TopoDS_Shape> prototypes;
 
     // Objects being converted, to detect cyclic component references in invalid files
     std::unordered_set<Lib3MF_uint32> resolving;
@@ -238,114 +295,75 @@ NCollection_Sequence<TDF_Label> Lib3mfReader::transfer(DocumentPtr doc, TaskProg
     if (!m_model || !doc)
         return {};
 
-    NCollection_Sequence<TDF_Label> result;
+    auto buildItems = m_model->GetBuildItems();
+    const Lib3MF_uint64 itemCount = buildItems->Count();
+    if (itemCount == 0)
+        return {};
 
-    try {
-        auto buildItems = m_model->GetBuildItems();
-        const Lib3MF_uint64 itemCount = buildItems->Count();
-        if (itemCount == 0)
-            return result;
+    Lib3mfCafBuilder cafBuilder;
+    cafBuilder.SetDocument(doc);
 
-        TransferContext ctx;
-        ctx.xcaf = &doc->xcaf();
-        ctx.unitScale = getUnitScale(m_model->GetUnit());
-        ctx.identity = lib3mfWrapper()->GetIdentityTransform();
+    TransferContext ctx;
+    ctx.builder = &cafBuilder;
+    ctx.unitScale = getUnitScale(m_model->GetUnit());
+    ctx.identity = lib3mfWrapper()->GetIdentityTransform();
 
-        // The build-item iterator starts before its first item
-        for (Lib3MF_uint64 i = 0; i < itemCount; ++i) {
-            // Updated first so that the `continue` statements below can't stall the progress
-            if (progress)
-                progress->setValue(MathUtils::toPercent(i + 1, 0, itemCount));
-
-            if (!buildItems->MoveNext())
-                break;
-
-            const auto buildItem = buildItems->GetCurrent();
-            if (!buildItem)
-                continue;
-
-            const auto objectId = buildItem->GetObjectResourceID();
-            const Lib3MF::PObject object = toObject(m_model->GetResourceByID(objectId));
-            if (!object)
-                continue;
-
-            Lib3MF::sTransform itemTrsf = ctx.identity;
-            if (buildItem->HasObjectTransform())
-                itemTrsf = buildItem->GetObjectTransform();
-
-            const bool isMesh = object->IsMeshObject();
-
-            TDF_Label rootLabel;
-            if (isMesh) {
-                // A mesh build item can directly become a shape, without an intermediate assembly
-                const TopoDS_Face face = createOccFaceMesh(
-                    m_model->GetMeshObjectByID(objectId), itemTrsf, ctx.unitScale
-                );
-                if (face.IsNull())
-                    continue;
-
-                rootLabel = doc->newEntityShapeLabel();
-                if (rootLabel.IsNull())
-                    continue;
-
-                ctx.xcaf->shapeTool()->SetShape(rootLabel, face);
-            }
-            else {
-                if (isRigid(itemTrsf)) {
-                    TDF_Label prototypeLabel = this->createObjectLabel(ctx, objectId, ctx.identity);
-                    if (prototypeLabel.IsNull())
-                        continue;
-
-                    const TopoDS_Shape prototypeShape = ctx.xcaf->shapeTool()->GetShape(prototypeLabel);
-                    if (prototypeShape.IsNull())
-                        continue;
-
-                    TopoDS_Shape instanceShape = prototypeShape;
-                    instanceShape.Move(toLocation(itemTrsf, ctx.unitScale));
-
-                    // Add a top-level instance without creating an assembly wrapper
-                    rootLabel = ctx.xcaf->shapeTool()->AddShape(instanceShape, false);
-                    if (rootLabel.IsNull())
-                        continue;
-                }
-                else {
-                    // Non-rigid transforms are baked into a dedicated copy
-                    rootLabel = this->createObjectLabel(ctx, objectId, itemTrsf);
-                    if (rootLabel.IsNull())
-                        continue;
-                }
-            }
-
-            std::string name = object->GetName();
-            if (name.empty())
-                name = m_baseFilename.string();
-
-            TDataStd_Name::Set(rootLabel, to_OccExtString(name));
-            result.Append(rootLabel);
+    // The build-item iterator starts before its first item
+    for (Lib3MF_uint64 i = 0; i < itemCount; ++i) {
+        // Updated first so that the `continue` statements below can't stall the progress
+        if (progress) {
+            progress->setValue(MathUtils::toPercent(i + 1, 0, itemCount));
+            if (progress->isAbortRequested())
+                return {};
         }
 
-        // Rebuild the compound shape of each assembly from its components
-        ctx.xcaf->shapeTool()->UpdateAssemblies();
-    }
-    catch (const std::exception& err) {
-        this->messenger()->emitError(err.what());
+        if (!buildItems->MoveNext())
+            break;
+
+        const auto buildItem = buildItems->GetCurrent();
+        if (!buildItem)
+            continue;
+
+        const auto objectId = buildItem->GetObjectResourceID();
+        const Lib3MF::PObject object = toObject(m_model->GetResourceByID(objectId));
+        if (!object)
+            continue;
+
+        Lib3MF::sTransform itemTrsf = ctx.identity;
+        if (buildItem->HasObjectTransform())
+            itemTrsf = buildItem->GetObjectTransform();
+
+        TopoDS_Shape rootShape;
+
+        if (isRigid(itemTrsf)) {
+            // Preserve rigid BuildItem transforms as root locations
+            rootShape = this->createObjectShape(ctx, objectId, ctx.identity);
+            if (!rootShape.IsNull())
+                rootShape = rootShape.Moved(toLocation(itemTrsf, ctx.unitScale));
+        }
+        else {
+            // Scale, shear and mirror transforms are baked into geometry
+            rootShape = this->createObjectShape(ctx, objectId, itemTrsf);
+        }
+
+        if (rootShape.IsNull())
+            continue;
+
+        cafBuilder.addRoot(rootShape);
     }
 
-    return result;
+    return cafBuilder.build();
 }
 
-// Returns the XCAF label of a 3MF object (mesh or components), or a null label on failure.
-// `bake` is the transform, applied after the object's own coordinates, that has to be baked in the
-// geometry: identity gives the shared prototype of the object, anything else a dedicated copy of
-// the whole sub-tree (needed when a transform can't be expressed as a location, see isRigid())
-TDF_Label Lib3mfReader::createObjectLabel(
+TopoDS_Shape Lib3mfReader::createObjectShape(
         TransferContext& ctx, Lib3MF_uint32 objectId, const Lib3MF::sTransform& bake
     )
 {
     const bool isBaked = !isIdentity(bake);
+
     if (!isBaked) {
         const auto it = ctx.prototypes.find(objectId);
-        if (it != ctx.prototypes.cend())
+        if (it != ctx.prototypes.end())
             return it->second;
     }
 
@@ -354,33 +372,31 @@ TDF_Label Lib3mfReader::createObjectLabel(
         return {};
     }
 
-    auto resolveGuard = gsl::finally([&]{ ctx.resolving.erase(objectId); });
+    auto resolveGuard = gsl::finally([&] { ctx.resolving.erase(objectId); });
 
     const Lib3MF::PObject object = toObject(m_model->GetResourceByID(objectId));
     if (!object)
         return {};
 
-    auto xcaf = ctx.xcaf;
-    TDF_Label label;
+    TopoDS_Shape shape;
+
     if (object->IsMeshObject()) {
         const auto mesh = m_model->GetMeshObjectByID(objectId);
         if (!mesh)
             return {};
 
-        const TopoDS_Face face = createOccFaceMesh(mesh, bake, ctx.unitScale);
-        if (face.IsNull())
+        shape = createOccFaceMesh(mesh, bake, ctx.unitScale);
+        if (shape.IsNull())
             return {};
-
-        label = xcaf->shapeTool()->NewShape();
-        xcaf->shapeTool()->SetShape(label, face);
     }
     else if (object->IsComponentsObject()) {
         const auto componentsObject = m_model->GetComponentsObjectByID(objectId);
         if (!componentsObject)
             return {};
 
-        label = xcaf->shapeTool()->NewShape(); // Empty compound, becomes an assembly with AddComponent()
+        TopoDS_Compound compound = BRepUtils::makeEmptyCompound();
         bool hasComponent = false;
+
         const Lib3MF_uint32 componentCount = componentsObject->GetComponentCount();
         for (Lib3MF_uint32 i = 0; i < componentCount; ++i) {
             const auto component = componentsObject->GetComponent(i);
@@ -391,44 +407,94 @@ TDF_Label Lib3mfReader::createObjectLabel(
             if (component->HasTransform())
                 componentTrsf = component->GetTransform();
 
-            // Component space -> object space -> "bake" space
             const Lib3MF_uint32 childId = component->GetObjectResourceID();
-            TDF_Label childLabel;
-            TopLoc_Location childLocation;
+
+            TopoDS_Shape childShape;
             if (!isBaked && isRigid(componentTrsf)) {
-                childLabel = this->createObjectLabel(ctx, childId, ctx.identity);
-                childLocation = toLocation(componentTrsf, ctx.unitScale);
+                // Preserve the component transform as a location
+                childShape = this->createObjectShape(ctx, childId, ctx.identity);
+                if (!childShape.IsNull())
+                    childShape = childShape.Moved(toLocation(componentTrsf, ctx.unitScale));
             }
             else {
-                childLabel = this->createObjectLabel(ctx, childId, multiply(componentTrsf, bake));
+                // Component transform is applied before the parent bake transform
+                childShape = this->createObjectShape(ctx, childId, multiply(componentTrsf, bake));
             }
 
-            if (childLabel.IsNull())
+            if (childShape.IsNull())
                 continue;
 
-            if (!xcaf->shapeTool()->AddComponent(label, childLabel, childLocation).IsNull())
-                hasComponent = true;
+            BRepUtils::addShape(&compound, childShape);
+            hasComponent = true;
         }
 
-        if (!hasComponent) {
-            xcaf->shapeTool()->RemoveShape(label);
+        if (!hasComponent)
             return {};
-        }
+
+        shape = compound;
     }
     else {
         return {};
     }
 
-    std::string name = object->GetName();
-    if (name.empty())
-        name = m_baseFilename.string();
+    // Register the object attributes against the resulting shape
+    RWMesh_NodeAttributes attributes;
+    attributes.Name = to_OccAsciiString(object->GetName());
+    if (attributes.Name.IsEmpty())
+        attributes.Name = to_OccAsciiString(m_baseFilename.string());
 
-    TDataStd_Name::Set(label, to_OccExtString(name));
+    if (object->IsMeshObject())
+        applyMeshObjectStyle(attributes, m_model, m_model->GetMeshObjectByID(objectId));
+
+    ctx.builder->setAttributes(shape, attributes);
 
     if (!isBaked)
-        ctx.prototypes.emplace(objectId, label);
+        ctx.prototypes.emplace(objectId, shape);
 
-    return label;
+    return shape;
+}
+
+void Lib3mfReader::applyMeshObjectStyle(
+        RWMesh_NodeAttributes& attrs, const Lib3MF::PModel& model, const Lib3MF::PMeshObject& mesh
+    )
+{
+    if (!model || !mesh)
+        return;
+
+    Lib3MF_uint32 resourceId = 0;
+    Lib3MF_uint32 propertyId = 0;
+
+    if (!mesh->GetObjectLevelProperty(resourceId, propertyId))
+        return;
+
+    const Lib3MF::ePropertyType propertyType = model->GetPropertyTypeByID(resourceId);
+
+    if (propertyType == Lib3MF::ePropertyType::Colors) {
+        const auto colorGroup = model->GetColorGroupByID(resourceId);
+        if (colorGroup)
+            attrs.Style.SetColorSurf(toOccColor(colorGroup->GetColor(propertyId)));
+    }
+    else if (propertyType == Lib3MF::ePropertyType::BaseMaterial) {
+        const auto materialGroup = model->GetBaseMaterialGroupByID(resourceId);
+        if (materialGroup) {
+            const Quantity_ColorRGBA color = toOccColor(materialGroup->GetDisplayColor(propertyId));
+
+            auto material = makeOccHandle<XCAFDoc_VisMaterial>();
+            XCAFDoc_VisMaterialPBR pbr;
+            pbr.BaseColor = color;
+            pbr.Metallic = 0.f;
+            pbr.Roughness = 0.8f;
+            material->SetPbrMaterial(pbr);
+
+            attrs.Style.SetMaterial(material);
+            attrs.Style.SetColorSurf(color);
+        }
+    }
+
+    // TexCoord properties are triangle-level texture bindings in 3MF
+    // They require splitting the mesh by property/material and carrying
+    // per-corner UVs; they are not an object-level style and are not handled
+    // by this object-level style adapter
 }
 
 TopoDS_Face Lib3mfReader::createOccFaceMesh(

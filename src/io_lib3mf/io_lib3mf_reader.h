@@ -14,7 +14,7 @@
 #include <optional>
 #include <memory>
 
-class Quantity_ColorRGBA;
+struct RWMesh_NodeAttributes;
 
 namespace Mayo::IO {
 
@@ -32,12 +32,16 @@ public:
 private:
     struct TransferContext;
 
-    TDF_Label createObjectLabel(
+    TopoDS_Shape createObjectShape(
         TransferContext& ctx, Lib3MF_uint32 objectId, const Lib3MF::sTransform& bake
     );
 
     static TopoDS_Face createOccFaceMesh(
         const Lib3MF::PMeshObject& mesh, const Lib3MF::sTransform& transform, double unitScale
+    );
+
+    static void applyMeshObjectStyle(
+        RWMesh_NodeAttributes& attrs, const Lib3MF::PModel& model, const Lib3MF::PMeshObject& mesh
     );
 
     FilePath m_baseFilename;
