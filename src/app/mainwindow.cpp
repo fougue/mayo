@@ -19,6 +19,7 @@
 #include "commands_help.h"
 #include "dialog_task_manager.h"
 #include "qtgui_utils.h"
+#include "selection_history.h"
 #include "qtwidgets_utils.h"
 #include "theme.h"
 #include "widget_main_control.h"
@@ -64,6 +65,12 @@ MainWindow::MainWindow(GuiApplication* guiApp, QWidget* parent)
     guiApp->signalGuiDocumentErased.connectSlot(&MainWindow::onGuiDocumentErased, this);
 
     new DialogTaskManager(&m_taskMgr, this);
+
+    auto* selectionHistory = new SelectionHistory(guiApp, this);
+    QObject::connect(
+        selectionHistory, &SelectionHistory::historyChanged,
+        this, &MainWindow::updateControlsActivation
+    );
 
     this->updateControlsActivation();
 }
@@ -129,6 +136,14 @@ void MainWindow::createCommands()
     this->addCommand<CommandZoomOutCurrentDocument>();
     this->addCommand<CommandTurnViewCounterClockWise>();
     this->addCommand<CommandTurnViewClockWise>();
+    this->addCommand<CommandHideSelection>();
+    this->addCommand<CommandShowOnlySelection>();
+    this->addCommand<CommandClearSelection>();
+    this->addCommand<CommandSelectParent>();
+    this->addCommand<CommandPreviousSelection>();
+    this->addCommand<CommandNextSelection>();
+    this->addCommand<CommandUndoVisibilityChange>();
+    this->addCommand<CommandRedoVisibilityChange>();
 
     // "Tools" commands
     this->addCommand<CommandSaveViewImage>();
@@ -184,6 +199,16 @@ void MainWindow::createMenus()
         fnAddAction(menu, CommandZoomOutCurrentDocument::Name);
         fnAddAction(menu, CommandTurnViewCounterClockWise::Name);
         fnAddAction(menu, CommandTurnViewClockWise::Name);
+        menu->addSeparator();
+        fnAddAction(menu, CommandHideSelection::Name);
+        fnAddAction(menu, CommandShowOnlySelection::Name);
+        menu->addSeparator();
+        fnAddAction(menu, CommandSelectParent::Name);
+        fnAddAction(menu, CommandPreviousSelection::Name);
+        fnAddAction(menu, CommandNextSelection::Name);
+        menu->addSeparator();
+        fnAddAction(menu, CommandUndoVisibilityChange::Name);
+        fnAddAction(menu, CommandRedoVisibilityChange::Name);
     }
 
     {   // Tools
@@ -223,6 +248,8 @@ void MainWindow::onOperationFinished(bool ok, const QString &msg)
 
 void MainWindow::onGuiDocumentAdded(GuiDocument* guiDoc)
 {
+    guiDoc->signalVisibilityHistoryChanged.connectSlot(&MainWindow::updateControlsActivation, this);
+
     auto gfxScene = guiDoc->graphicsScene();
     // Configure highlighting aspect
     auto fnConfigureHighlightStyle = [=](Prs3d_Drawer* drawer) {
