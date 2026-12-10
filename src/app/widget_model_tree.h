@@ -60,6 +60,7 @@ public:
     bool searchBoxHasFocus() const;
 
     bool hasTreeItem(const DocumentTreeNode& node) const;
+    QString itemDisplayName(const DocumentTreeNode& node) const;
     void selectAllWithSameName(const DocumentTreeNode& node);
     void reapplyItemFilter();
 

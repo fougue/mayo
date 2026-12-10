@@ -21,6 +21,8 @@
 #include "object_visibility_menu.h"
 #include "qtwidgets_utils.h"
 
+#include <QtCore/QEvent>
+#include <QtCore/QTimer>
 #include <QtGui/QCursor>
 #include <QtGui/QPainter>
 #include <QtGui/QGuiApplication>
@@ -72,6 +74,96 @@ private:
 // Default margin to be used in widgets
 const int Internal_widgetMargin = 4;
 
+// Small rounded label that follows the cursor after a short hover.
+class PartNameBubble : public QWidget {
+public:
+    explicit PartNameBubble(QWidget* parent)
+        : QWidget(parent)
+    {
+        this->setAttribute(Qt::WA_TransparentForMouseEvents);
+        this->setAttribute(Qt::WA_TranslucentBackground);
+        this->setAttribute(Qt::WA_ShowWithoutActivating);
+        this->hide();
+        m_timer.setSingleShot(true);
+        m_timer.setInterval(300);
+        QObject::connect(&m_timer, &QTimer::timeout, this, [=]{ this->present(); });
+    }
+
+    void setTarget(const QString& name, const QPoint& anchor)
+    {
+        m_anchor = anchor;
+        if (name == m_name) {
+            if (this->isVisible())
+                this->place();
+
+            return;
+        }
+
+        m_name = name;
+        this->hide();
+        m_timer.stop();
+        if (!name.isEmpty())
+            m_timer.start();
+    }
+
+    void place()
+    {
+        const QWidget* parent = this->parentWidget();
+        if (!parent)
+            return;
+
+        const QPoint offset(16, 20);
+        QPoint topLeft = m_anchor + offset;
+        const int margin = 4;
+        if (topLeft.x() + this->width() > parent->width() - margin)
+            topLeft.setX(qMax(margin, m_anchor.x() - this->width() - 12));
+        if (topLeft.y() + this->height() > parent->height() - margin)
+            topLeft.setY(qMax(margin, m_anchor.y() - this->height() - 12));
+
+        this->move(topLeft);
+        this->raise();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QPalette& pal = this->palette();
+        QColor border = pal.color(QPalette::ToolTipText);
+        border.setAlpha(70);
+        painter.setPen(QPen(border));
+        painter.setBrush(pal.color(QPalette::ToolTipBase));
+        const QRectF box = QRectF(this->rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        painter.drawRoundedRect(box, 4, 4);
+        painter.setPen(pal.color(QPalette::ToolTipText));
+        painter.drawText(this->rect(), Qt::AlignCenter, m_shownName);
+    }
+
+private:
+    void present()
+    {
+        if (m_name.isEmpty())
+            return;
+
+        const QFontMetrics metrics(this->font());
+        const int maxTextWidth = 420;
+        m_shownName = metrics.elidedText(m_name, Qt::ElideMiddle, maxTextWidth);
+        const int textWidth = metrics.horizontalAdvance(m_shownName);
+        const int textHeight = metrics.height();
+        const int padX = 8;
+        const int padY = 3;
+        this->setFixedSize(textWidth + padX * 2, textHeight + padY * 2);
+        this->place();
+        this->show();
+    }
+
+    QTimer m_timer;
+    QString m_name;
+    QString m_shownName;
+    QPoint m_anchor;
+};
+
 } // namespace
 
 WidgetGuiDocument::WidgetGuiDocument(GuiDocument* guiDoc, QWidget* parent)
@@ -80,6 +172,12 @@ WidgetGuiDocument::WidgetGuiDocument(GuiDocument* guiDoc, QWidget* parent)
       m_qtOccView(IWidgetOccView::create(guiDoc->v3dView(), this)),
       m_controller(new WidgetOccViewController(m_qtOccView))
 {
+    m_partNameBubble = new PartNameBubble(this);
+    m_qtOccView->widget()->installEventFilter(this);
+    m_controller->signalDynamicActionStarted.connectSlot([=]{
+        this->setHoveredPartName({}, {});
+    });
+
     {
         auto layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
@@ -182,11 +280,26 @@ QColor WidgetGuiDocument::panelBackgroundColor() const
     return color;
 }
 
+bool WidgetGuiDocument::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_qtOccView->widget() && event->type() == QEvent::Leave)
+        this->setHoveredPartName({}, {});
+
+    return QWidget::eventFilter(watched, event);
+}
+
+void WidgetGuiDocument::setHoveredPartName(const QString& name, const QPoint& viewPos)
+{
+    static_cast<PartNameBubble*>(m_partNameBubble)->setTarget(name, viewPos);
+}
+
 void WidgetGuiDocument::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
     this->layoutViewControls();
     this->layoutWidgetPanels();
+    if (m_partNameBubble->isVisible())
+        static_cast<PartNameBubble*>(m_partNameBubble)->place();
 }
 
 QWidget* WidgetGuiDocument::createWidgetPanelContainer(QWidget* widgetContents)

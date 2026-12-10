@@ -8,6 +8,7 @@
 
 #include "../base/application.h"
 #include "../base/cpp_utils.h"
+#include "../base/document_tree_node.h"
 #include "../graphics/graphics_utils.h"
 #include "../gui/gui_application.h"
 #include "../qtcommon/filepath_conv.h"
@@ -37,6 +38,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <memory>
 #include <unordered_map>
 
 namespace Mayo {
@@ -557,6 +559,12 @@ void WidgetMainControl::onGuiDocumentAdded(GuiDocument* guiDoc)
     // React to mouse move in 3D view:
     //   * update highlighting
     //   * compute and display 3D mouse coordinates(by silent picking)
+    //   * show the hovered part name
+    struct HoveredPart {
+        TreeNodeId nodeId = 0;
+        QString name;
+    };
+    auto hoveredPart = std::make_shared<HoveredPart>();
     widgetCtrl->signalMouseMoved.connectSlot([=](int xPos, int yPos) {
         const double dpRatio = this->devicePixelRatioF();
         gfxScene->highlightAt(xPos * dpRatio, yPos * dpRatio, guiDoc->v3dView());
@@ -571,6 +579,28 @@ void WidgetMainControl::onGuiDocumentAdded(GuiDocument* guiDoc)
         m_ui->label_ValuePosX->setText(QString::number(pos3d.X(), 'f', 3));
         m_ui->label_ValuePosY->setText(QString::number(pos3d.Y(), 'f', 3));
         m_ui->label_ValuePosZ->setText(QString::number(pos3d.Z(), 'f', 3));
+
+        QString partName;
+        if (!widgetCtrl->hasCurrentDynamicAction()) {
+            const GraphicsOwnerPtr& owner = gfxScene->currentHighlightedOwner();
+            const GraphicsObjectPtr gfxObject = GraphicsObjectPtr::DownCast(
+                owner ? owner->Selectable() : OccHandle<SelectMgr_SelectableObject>{}
+            );
+            TreeNodeId nodeId = 0;
+            if (gfxObject && !GuiDocument::isAisViewCubeObject(gfxObject))
+                nodeId = guiDoc->nodeFromGraphicsObject(gfxObject);
+
+            if (nodeId != hoveredPart->nodeId) {
+                hoveredPart->nodeId = nodeId;
+                hoveredPart->name = nodeId == 0
+                    ? QString{}
+                    : m_ui->widget_ModelTree->itemDisplayName(DocumentTreeNode(guiDoc->document(), nodeId));
+            }
+
+            partName = hoveredPart->name;
+        }
+
+        widget->setHoveredPartName(partName, QPoint(xPos, yPos));
     });
 
     m_ui->stack_GuiDocuments->addWidget(widget);

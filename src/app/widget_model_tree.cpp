@@ -432,6 +432,15 @@ bool WidgetModelTree::hasTreeItem(const DocumentTreeNode& node) const
     return this->findTreeItem(node) != nullptr;
 }
 
+QString WidgetModelTree::itemDisplayName(const DocumentTreeNode& node) const
+{
+    const QTreeWidgetItem* treeItem = this->findTreeItem(node);
+    if (!treeItem)
+        return {};
+
+    return treeItem->text(0);
+}
+
 void WidgetModelTree::selectAllWithSameName(const DocumentTreeNode& node)
 {
     if (!m_guiApp || !node.isValid())
