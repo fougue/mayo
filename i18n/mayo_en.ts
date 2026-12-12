@@ -276,6 +276,22 @@
         <translation>Clip planes</translation>
     </message>
     <message>
+        <source>spaceMouse</source>
+        <translation>3D Mouse (SpaceMouse)</translation>
+    </message>
+    <message>
+        <source>spaceMouseSensitivity</source>
+        <translation>Sensitivity (%)</translation>
+    </message>
+    <message>
+        <source>spaceMouseDeadZone</source>
+        <translation>Dead Zone (%)</translation>
+    </message>
+    <message>
+        <source>spaceMouseDominantAxisOnly</source>
+        <translation>Dominant Axis Only</translation>
+    </message>
+    <message>
         <location filename="../src/app/app_module_properties.cpp" line="49"/>
         <source>meshDefaults</source>
         <translation>Mesh Defaults</translation>

@@ -15,6 +15,33 @@
 
 namespace Mayo {
 
+// Normalized 6DoF input of a 3D mouse(eg 3Dconnexion SpaceMouse), each component is within [-1, 1]
+// Axes follow the HID convention of 3Dconnexion devices:
+//     translation: x -> right, y -> towards the user, z -> down
+//     rotation: around these same axes(right-hand rule)
+struct SpaceMouseMotion {
+    double tx = 0.;
+    double ty = 0.;
+    double tz = 0.;
+    double rx = 0.;
+    double ry = 0.;
+    double rz = 0.;
+
+    bool isIdle() const {
+        return tx == 0. && ty == 0. && tz == 0. && rx == 0. && ry == 0. && rz == 0.;
+    }
+};
+
+// Options controlling how 3D mouse input is turned into camera motion
+struct SpaceMouseOptions {
+    // Multiplier applied to all navigation speeds
+    double sensitivity = 1.;
+    // Fraction of the axis range(within [0, 1[) ignored around the neutral position
+    double deadZone = 0.1;
+    // Only the axis with the strongest input is taken into account
+    bool dominantAxisOnly = false;
+};
+
 class V3dViewController {
 public:
     enum class DynamicAction {
@@ -23,7 +50,8 @@ public:
         Rotation,
         Zoom,
         WindowZoom,
-        InstantZoom
+        InstantZoom,
+        SpaceMouse
     };
 
     struct IRubberBand {
@@ -48,6 +76,15 @@ public:
 
     double instantZoomFactor() const;
     void setInstantZoomFactor(double factor);
+
+    // Moves the camera from 3D mouse input, in "object mode": the model follows the movements of
+    // the device cap. Rotation is done around the gravity center of the visible objects
+    // 'timeStep' is the time elapsed(in seconds) since previous call
+    void spaceMouseMove(const SpaceMouseMotion& motion, double timeStep);
+    void spaceMouseStop();
+
+    const SpaceMouseOptions& spaceMouseOptions() const;
+    void setSpaceMouseOptions(const SpaceMouseOptions& options);
 
     // Signals
     Signal<DynamicAction> signalDynamicActionStarted;

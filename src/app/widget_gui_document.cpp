@@ -117,12 +117,7 @@ WidgetGuiDocument::WidgetGuiDocument(GuiDocument* guiDoc, QWidget* parent)
         if (view == m_qtOccView->v3dView())
             m_qtOccView->redraw();
     });
-    QObject::connect(m_btnFitAll, &ButtonFlat::clicked, this, [=]{
-        m_guiDoc->runViewCameraAnimation([=](OccHandle<V3d_View> view) {
-            auto bndBoxFlags = GuiDocument::OnlySelectedGraphics | GuiDocument::OnlyVisibleGraphics;
-            GraphicsUtils::V3dView_fitAll(view, this->guiDocument()->graphicsBoundingBox(bndBoxFlags));
-        });
-    });
+    QObject::connect(m_btnFitAll, &ButtonFlat::clicked, this, &WidgetGuiDocument::fitAll);
     QObject::connect(m_btnGrid, &ButtonFlat::checked, this, &WidgetGuiDocument::toggleWidgetGrid);
     QObject::connect(m_btnEditClipping, &ButtonFlat::checked, this, &WidgetGuiDocument::toggleWidgetClipPlanes);
     QObject::connect(m_btnExplode, &ButtonFlat::checked, this, &WidgetGuiDocument::toggleWidgetExplode);
@@ -134,6 +129,9 @@ WidgetGuiDocument::WidgetGuiDocument(GuiDocument* guiDoc, QWidget* parent)
             gfxScene->select();
             m_qtOccView->redraw();
         }
+    });
+    m_controller->signalSpaceMouseButtonPressed.connectSlot([=](Aspect_VKey key) {
+        this->handleSpaceMouseButton(key);
     });
     m_controller->signalMultiSelectionToggled.connectSlot([=](bool on) {
         auto mode = on ? GraphicsScene::SelectionMode::Multi : GraphicsScene::SelectionMode::Single;
@@ -378,6 +376,40 @@ void WidgetGuiDocument::createMenuViewProjections(QWidget* container)
             m_guiDoc->setViewCameraOrientation(orientation, GuiDocument::ViewOrientationFlag_FitAll);
         }
     });
+}
+
+void WidgetGuiDocument::fitAll()
+{
+    m_guiDoc->runViewCameraAnimation([=](OccHandle<V3d_View> view) {
+        auto bndBoxFlags = GuiDocument::OnlySelectedGraphics | GuiDocument::OnlyVisibleGraphics;
+        GraphicsUtils::V3dView_fitAll(view, this->guiDocument()->graphicsBoundingBox(bndBoxFlags));
+    });
+}
+
+void WidgetGuiDocument::handleSpaceMouseButton(Aspect_VKey key)
+{
+#if OCC_VERSION_HEX >= 0x070500
+    auto fnSetViewOrientation = [=](V3d_TypeOfOrientation orientation) {
+        m_guiDoc->setViewCameraOrientation(orientation, GuiDocument::ViewOrientationFlag_FitAll);
+    };
+
+    switch (key) {
+    case Aspect_VKey_ViewFitAll:       return this->fitAll();
+    case Aspect_VKey_ViewTop:          return fnSetViewOrientation(V3d_Zpos);
+    case Aspect_VKey_ViewBottom:       return fnSetViewOrientation(V3d_Zneg);
+    case Aspect_VKey_ViewLeft:         return fnSetViewOrientation(V3d_Xneg);
+    case Aspect_VKey_ViewRight:        return fnSetViewOrientation(V3d_Xpos);
+    case Aspect_VKey_ViewFront:        return fnSetViewOrientation(V3d_Yneg);
+    case Aspect_VKey_ViewBack:         return fnSetViewOrientation(V3d_Ypos);
+    case Aspect_VKey_ViewAxoLeftProj:  return fnSetViewOrientation(V3d_XnegYnegZpos);
+    case Aspect_VKey_ViewAxoRightProj: return fnSetViewOrientation(V3d_XposYnegZpos);
+    default: break;
+    }
+#else
+    // Aspect_VKey_View* keys are available since OpenCascade 7.5
+    // SpaceMouse input is anyway disabled for OpenCascade < 7.5
+    (void)key;
+#endif
 }
 
 void WidgetGuiDocument::createMenuItemVisibility(QWidget* container)

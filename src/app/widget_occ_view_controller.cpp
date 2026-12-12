@@ -6,6 +6,7 @@
 #include "widget_occ_view_controller.h"
 #include "widget_occ_view.h"
 #include "qtgui_utils.h"
+#include "space_mouse.h"
 #include "theme.h"
 
 #include <QtCore/QElapsedTimer>
@@ -91,6 +92,7 @@ WidgetOccViewController::WidgetOccViewController(IWidgetOccView* occView)
     m_inputSequence.setPrePushCallback([=](Input in) { m_actionMatcher->onInputPrePush(in); });
     m_inputSequence.setPreReleaseCallback([=](Input in) { m_actionMatcher->onInputPreRelease(in); });
     m_inputSequence.setClearCallback([=] { m_actionMatcher->onInputCleared(); });
+    this->connectSpaceMouse();
 }
 
 WidgetOccViewController::~WidgetOccViewController()
@@ -121,6 +123,36 @@ void WidgetOccViewController::setNavigationStyle(View3dNavigationStyle style)
     m_navigStyle = style;
     m_inputSequence.clear();
     m_actionMatcher = createActionMatcher(style, m_inputSequence);
+}
+
+void WidgetOccViewController::connectSpaceMouse()
+{
+    SpaceMouse* spaceMouse = SpaceMouse::instance();
+    if (!spaceMouse)
+        return;
+
+    m_spaceMouseConnections << spaceMouse->signalMotion.connectSlot(
+        [=](const SpaceMouseMotion& motion, double timeStep) {
+            if (this->isSpaceMouseTarget())
+                this->spaceMouseMove(motion, timeStep);
+            else
+                this->spaceMouseStop();
+        }
+    );
+    m_spaceMouseConnections << spaceMouse->signalMotionStopped.connectSlot([=]{
+        this->spaceMouseStop();
+    });
+    m_spaceMouseConnections << spaceMouse->signalButtonPressed.connectSlot([=](Aspect_VKey key) {
+        if (this->isSpaceMouseTarget())
+            this->signalSpaceMouseButtonPressed.send(key);
+    });
+}
+
+bool WidgetOccViewController::isSpaceMouseTarget() const
+{
+    // Only the 3D view currently shown in the active window reacts to the 3D mouse
+    const QWidget* widget = m_occView->widget();
+    return widget && widget->isVisible() && widget->window()->isActiveWindow();
 }
 
 void WidgetOccViewController::redrawView()

@@ -8,6 +8,7 @@
 #include "../gui/v3d_view_controller.h"
 #include "view3d_navigation_style.h"
 
+#include <Aspect_VKey.hxx>
 #include <QtCore/QObject>
 #include <QtCore/QPoint>
 #include <gsl/span>
@@ -34,6 +35,9 @@ public:
 
     void setNavigationStyle(View3dNavigationStyle style);
 
+    // Signals
+    Signal<Aspect_VKey> signalSpaceMouseButtonPressed;
+
 protected:
     void redrawView() override;
 
@@ -56,6 +60,9 @@ private:
     void handleMouseMove(const QMouseEvent* event);
     void handleMouseButtonRelease(const QMouseEvent* event);
     void handleMouseWheel(const QWheelEvent* event);
+
+    void connectSpaceMouse();
+    bool isSpaceMouseTarget() const;
 
     // -- Action matching
 
@@ -124,6 +131,7 @@ private:
     View3dNavigationStyle m_navigStyle = View3dNavigationStyle::Mayo;
     InputSequence m_inputSequence;
     std::unique_ptr<ActionMatcher> m_actionMatcher;
+    ScopedSignalConnections<3> m_spaceMouseConnections;
 };
 
 } // namespace Mayo
