@@ -105,14 +105,41 @@ void DialogTaskManager::TaskWidget::onUnboundedProgressTimeout()
 // -- DialogTaskManager
 // --
 
+namespace {
+
+// Delay before showing the dialog so short tasks do not flash a modal popup
+// (also avoids rapid Map/Unmap races on X11 window managers such as GNOME/Mutter)
+constexpr int dialogShowDelayMs = 400;
+// Minimum time the dialog stays visible once shown before closing
+constexpr int dialogMinVisibleDurationMs = 400;
+
+} // namespace
+
 DialogTaskManager::DialogTaskManager(TaskManager* taskMgr, QWidget* parent)
     : QDialog(parent),
       m_ui(new Ui_DialogTaskManager),
-      m_taskMgr(taskMgr)
+      m_taskMgr(taskMgr),
+      m_showTimer(new QTimer(this)),
+      m_hideTimer(new QTimer(this))
 {
     m_ui->setupUi(this);
     this->setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint);
     this->setWindowModality(Qt::WindowModal);
+
+    m_showTimer->setSingleShot(true);
+    m_showTimer->setInterval(dialogShowDelayMs);
+    QObject::connect(m_showTimer, &QTimer::timeout, this, [this]{
+        if (m_taskCount > 0 && !this->isVisible()) {
+            m_shownElapsed.start();
+            this->show();
+        }
+    });
+
+    m_hideTimer->setSingleShot(true);
+    QObject::connect(m_hideTimer, &QTimer::timeout, this, [this]{
+        if (m_taskCount == 0 && this->isVisible())
+            this->accept();
+    });
 
     taskMgr->signalStarted.connectSlot(&DialogTaskManager::onTaskStarted, this);
     taskMgr->signalEnded.connectSlot(&DialogTaskManager::onTaskEnded, this);
@@ -127,8 +154,11 @@ DialogTaskManager::~DialogTaskManager()
 
 void DialogTaskManager::onTaskStarted(TaskId taskId)
 {
-    if (!m_isRunning)
-        this->show();
+    if (m_taskCount == 0) {
+        m_hideTimer->stop();
+        if (!this->isVisible() && !m_showTimer->isActive())
+            m_showTimer->start();
+    }
 
     auto widget = new TaskWidget(m_ui->scrollAreaContents);
     widget->m_interruptBtn->setProperty(TaskWidget::TaskIdProp, quint64(taskId));
@@ -154,10 +184,20 @@ void DialogTaskManager::onTaskEnded(TaskId taskId)
         m_taskIdToWidget.erase(taskId);
     }
 
-    --m_taskCount;
+    if (m_taskCount > 0)
+        --m_taskCount;
+
     if (m_taskCount == 0) {
-        m_isRunning = false;
-        this->accept();
+        m_showTimer->stop();
+        if (this->isVisible()) {
+            const qint64 elapsedMs = m_shownElapsed.isValid() ? m_shownElapsed.elapsed() : dialogMinVisibleDurationMs;
+            if (elapsedMs >= dialogMinVisibleDurationMs) {
+                this->accept();
+            }
+            else {
+                m_hideTimer->start(int(dialogMinVisibleDurationMs - elapsedMs));
+            }
+        }
     }
 }
 
