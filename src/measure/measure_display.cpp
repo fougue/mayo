@@ -22,6 +22,7 @@
 #include <Precision.hxx>
 #include <Prs3d_LineAspect.hxx>
 #include <Prs3d_TextAspect.hxx>
+#include <Quantity_Color.hxx>
 
 #include <fmt/format.h>
 #include <cmath>
@@ -31,6 +32,29 @@ namespace Mayo {
 
 namespace {
 struct MeasureDisplayI18N { MAYO_DECLARE_TEXT_ID_FUNCTIONS(Mayo::MeasureDisplayI18N) };
+
+// Model units are millimeters. A smaller component is not part of the distance the user can see.
+constexpr double axisComponentTolerance = 1e-4;
+
+const char* axisLabelX = "<font color=\"#FF5500\">X</font>";
+const char* axisLabelY = "<font color=\"#55FF00\">Y</font>";
+const char* axisLabelZ = "<font color=\"#0077FF\">Z</font>";
+
+Quantity_Color axisColorX()
+{
+    return Quantity_Color(1., 85. / 255., 0., Quantity_TOC_RGB); // #FF5500
+}
+
+Quantity_Color axisColorY()
+{
+    return Quantity_Color(85. / 255., 1., 0., Quantity_TOC_RGB); // #55FF00
+}
+
+Quantity_Color axisColorZ()
+{
+    return Quantity_Color(0., 119. / 255., 1., Quantity_TOC_RGB); // #0077FF
+}
+
 } // namespace
 
 std::unique_ptr<IMeasureDisplay> BaseMeasureDisplay::createFrom(MeasureType type, const MeasureValue& value)
@@ -305,7 +329,66 @@ MeasureDisplayDistance::MeasureDisplayDistance(const MeasureDistance& dist)
     }
 
     m_gfxDistText->SetPosition(dist.pnt1.Translated(gp_Vec(dist.pnt1, dist.pnt2) / 2.));
+
+    const double dx = std::abs(dist.pnt2.X() - dist.pnt1.X());
+    const double dy = std::abs(dist.pnt2.Y() - dist.pnt1.Y());
+    const double dz = std::abs(dist.pnt2.Z() - dist.pnt1.Z());
+    const int axisCount =
+            (dx > axisComponentTolerance ? 1 : 0)
+            + (dy > axisComponentTolerance ? 1 : 0)
+            + (dz > axisComponentTolerance ? 1 : 0);
+    const gp_Pnt afterX{ dist.pnt2.X(), dist.pnt1.Y(), dist.pnt1.Z() };
+    const gp_Pnt afterXY{ dist.pnt2.X(), dist.pnt2.Y(), dist.pnt1.Z() };
+    // One non-zero axis is already the dotted line. Two axes are a right triangle in that plane;
+    // three axes are the step whose length satisfies A² = ΔX² + ΔY² + ΔZ².
+    const auto addLeg = [&](
+            double length,
+            const gp_Pnt& from,
+            const gp_Pnt& to,
+            OccHandle<AIS_Line>& line,
+            OccHandle<AIS_TextLabel>& text)
+    {
+        if (axisCount < 2 || length <= axisComponentTolerance)
+            return;
+
+        line = new AIS_Line(
+            makeOccHandle<Geom_CartesianPoint>(from),
+            makeOccHandle<Geom_CartesianPoint>(to));
+        line->SetWidth(2.5);
+        text = new AIS_TextLabel;
+        text->SetPosition(from.Translated(gp_Vec(from, to) / 2.));
+    };
+    addLeg(dx, dist.pnt1, afterX, m_gfxDeltaX, m_gfxDeltaXText);
+    addLeg(dy, afterX, afterXY, m_gfxDeltaY, m_gfxDeltaYText);
+    addLeg(dz, afterXY, dist.pnt2, m_gfxDeltaZ, m_gfxDeltaZText);
+
+    const auto addGfxObject = [&](const GraphicsObjectPtr& object) {
+        if (object)
+            m_gfxObjects.push_back(object);
+    };
+    addGfxObject(m_gfxDistText);
+    addGfxObject(m_gfxPnt1);
+    addGfxObject(m_gfxPnt2);
+    addGfxObject(m_gfxLength);
+    addGfxObject(m_gfxDeltaX);
+    addGfxObject(m_gfxDeltaXText);
+    addGfxObject(m_gfxDeltaY);
+    addGfxObject(m_gfxDeltaYText);
+    addGfxObject(m_gfxDeltaZ);
+    addGfxObject(m_gfxDeltaZText);
+
     BaseMeasureDisplay::applyGraphicsDefaults(this);
+    const auto colorLeg = [](const OccHandle<AIS_Line>& line, const Quantity_Color& color) {
+        if (!line)
+            return;
+
+        line->SetColor(color);
+        line->SetWidth(2.5);
+        line->Attributes()->LineAspect()->SetTypeOfLine(Aspect_TOL_SOLID);
+    };
+    colorLeg(m_gfxDeltaX, axisColorX());
+    colorLeg(m_gfxDeltaY, axisColorY());
+    colorLeg(m_gfxDeltaZ, axisColorZ());
 }
 
 void MeasureDisplayDistance::update(const MeasureDisplayConfig& config)
@@ -323,17 +406,61 @@ void MeasureDisplayDistance::update(const MeasureDisplayConfig& config)
         }
     };
 
+    const auto componentText = [&](double deltaMm) -> std::string {
+        if (std::abs(deltaMm) <= axisComponentTolerance)
+            return {};
+
+        const auto tr = UnitSystem::translateLength(std::abs(deltaMm) * Quantity_Millimeter, config.lengthUnit);
+        const std::string str = BaseMeasureDisplay::text(tr, config);
+        if (str == "0")
+            return {};
+
+        return str;
+    };
+    const auto setComponentLabel = [&](
+            const OccHandle<AIS_TextLabel>& label, std::string_view prefix, double deltaMm)
+    {
+        if (!label)
+            return;
+
+        const std::string str = componentText(deltaMm);
+        if (str.empty()) {
+            label->SetText(TCollection_ExtendedString());
+            return;
+        }
+
+        BaseMeasureDisplay::setTextLabel(label, fmt::format("{} {}", prefix, str));
+        BaseMeasureDisplay::adaptScale(label, config);
+    };
+
     if (this->sumCount() > 1) {
         this->setText(fmt::format(
             MeasureDisplayI18N::textIdTr("{0}: {1}{2}"), this->sumTextOr({}), strLength, trLength.strUnit
         ));
     }
     else {
+        std::string axisLines;
+        const auto appendAxis = [&](const char* coloredName, double deltaMm) {
+            const std::string str = componentText(deltaMm);
+            if (str.empty())
+                return;
+
+            const auto tr = UnitSystem::translateLength(
+                        std::abs(deltaMm) * Quantity_Millimeter, config.lengthUnit);
+            axisLines += fmt::format(
+                        MeasureDisplayI18N::textIdTr("<br>{0}: {1}{2}"), coloredName, str, tr.strUnit);
+        };
+        appendAxis(axisLabelX, m_dist.pnt2.X() - m_dist.pnt1.X());
+        appendAxis(axisLabelY, m_dist.pnt2.Y() - m_dist.pnt1.Y());
+        appendAxis(axisLabelZ, m_dist.pnt2.Z() - m_dist.pnt1.Z());
+
+        std::string unitAndAxes = trLength.strUnit;
+        unitAndAxes += axisLines;
         this->setText(fmt::format(
             MeasureDisplayI18N::textIdTr("{0}: {1}{2}<br>Point1: {3}<br>Point2: {4}"),
             fnStrDistanceType(m_dist.type),
             strLength,
-            trLength.strUnit,
+            unitAndAxes,
             BaseMeasureDisplay::text(m_dist.pnt1, config),
             BaseMeasureDisplay::text(m_dist.pnt2, config)
         ));
@@ -341,18 +468,22 @@ void MeasureDisplayDistance::update(const MeasureDisplayConfig& config)
 
     BaseMeasureDisplay::setTextLabel(m_gfxDistText, strLength);
     BaseMeasureDisplay::adaptScale(m_gfxDistText, config);
+    setComponentLabel(m_gfxDeltaXText, "X", m_dist.pnt2.X() - m_dist.pnt1.X());
+    setComponentLabel(m_gfxDeltaYText, "Y", m_dist.pnt2.Y() - m_dist.pnt1.Y());
+    setComponentLabel(m_gfxDeltaZText, "Z", m_dist.pnt2.Z() - m_dist.pnt1.Z());
+}
+
+int MeasureDisplayDistance::graphicsObjectsCount() const
+{
+    return static_cast<int>(m_gfxObjects.size());
 }
 
 GraphicsObjectPtr MeasureDisplayDistance::graphicsObjectAt(int i) const
 {
-    switch (i) {
-    case 0: return m_gfxDistText;
-    case 1: return m_gfxPnt1;
-    case 2: return m_gfxPnt2;
-    case 3: return m_gfxLength;
-    }
+    if (i < 0 || i >= static_cast<int>(m_gfxObjects.size()))
+        return {};
 
-    return {};
+    return m_gfxObjects[static_cast<size_t>(i)];
 }
 
 void MeasureDisplayDistance::sumAdd(const IMeasureDisplay& other)

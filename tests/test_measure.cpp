@@ -12,6 +12,7 @@
 #include "../src/base/task_progress.h"
 #include "../src/base/unit_system.h"
 #include "../src/io_occ/io_occ_stl.h"
+#include "../src/measure/measure_display.h"
 #include "../src/measure/measure_tool_brep.h"
 
 #include <BRep_Builder.hxx>
@@ -260,6 +261,54 @@ void TestMeasure::BRepBoundingBox_NullShape_test()
 {
     const TopoDS_Shape nullShape;
     MAYO_QVERIFY_THROWS_EXCEPTION(IMeasureError, MeasureToolBRep::brepBoundingBox(nullShape));
+}
+
+void TestMeasure::DistanceDisplay_AxisComponents_test()
+{
+    MeasureDisplayConfig config;
+    const gp_Pnt origin{ 0, 0, 0 };
+
+    MeasureDistance planar;
+    planar.type = MeasureDistance::Type::CenterToCenter;
+    planar.pnt1 = origin;
+    planar.pnt2 = gp_Pnt{ 3, 4, 0 };
+    planar.value = 5 * Quantity_Millimeter;
+    MeasureDisplayDistance displayPlanar(planar);
+    displayPlanar.update(config);
+    const QString textPlanar = QString::fromStdString(displayPlanar.text());
+    QVERIFY(textPlanar.contains("Distance: 5mm"));
+    QVERIFY(textPlanar.contains("#FF5500\">X</font>: 3mm"));
+    QVERIFY(textPlanar.contains("#55FF00\">Y</font>: 4mm"));
+    QVERIFY(!textPlanar.contains("#0077FF\">Z</font>:"));
+    QCOMPARE(displayPlanar.graphicsObjectsCount(), 8);
+
+    MeasureDistance spatial;
+    spatial.type = MeasureDistance::Type::CenterToCenter;
+    spatial.pnt1 = origin;
+    spatial.pnt2 = gp_Pnt{ 1, 2, 2 };
+    spatial.value = 3 * Quantity_Millimeter;
+    MeasureDisplayDistance displaySpatial(spatial);
+    displaySpatial.update(config);
+    const QString textSpatial = QString::fromStdString(displaySpatial.text());
+    QVERIFY(textSpatial.contains("Distance: 3mm"));
+    QVERIFY(textSpatial.contains("#FF5500\">X</font>: 1mm"));
+    QVERIFY(textSpatial.contains("#55FF00\">Y</font>: 2mm"));
+    QVERIFY(textSpatial.contains("#0077FF\">Z</font>: 2mm"));
+    QCOMPARE(displaySpatial.graphicsObjectsCount(), 10);
+
+    MeasureDistance alongX;
+    alongX.type = MeasureDistance::Type::Mininmum;
+    alongX.pnt1 = origin;
+    alongX.pnt2 = gp_Pnt{ 5, 0, 0 };
+    alongX.value = 5 * Quantity_Millimeter;
+    MeasureDisplayDistance displayAlongX(alongX);
+    displayAlongX.update(config);
+    const QString textAlongX = QString::fromStdString(displayAlongX.text());
+    QVERIFY(textAlongX.contains("Min Distance: 5mm"));
+    QVERIFY(textAlongX.contains("#FF5500\">X</font>: 5mm"));
+    QVERIFY(!textAlongX.contains("#55FF00\">Y</font>:"));
+    QVERIFY(!textAlongX.contains("#0077FF\">Z</font>:"));
+    QCOMPARE(displayAlongX.graphicsObjectsCount(), 4);
 }
 
 } // namespace Mayo

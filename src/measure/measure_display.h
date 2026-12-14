@@ -20,6 +20,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Mayo {
 
@@ -169,7 +170,7 @@ public:
     explicit MeasureDisplayDistance(const MeasureDistance& dist);
 
     void update(const MeasureDisplayConfig& config) override;
-    int graphicsObjectsCount() const override { return m_gfxLength ? 4 : 3; }
+    int graphicsObjectsCount() const override;
     GraphicsObjectPtr graphicsObjectAt(int i) const override;
 
     bool isSumSupported() const override { return true; }
@@ -177,10 +178,19 @@ public:
 
 private:
     MeasureDistance m_dist;
+    std::vector<GraphicsObjectPtr> m_gfxObjects;
     OccHandle<AIS_Line> m_gfxLength;
     OccHandle<AIS_TextLabel> m_gfxDistText{new AIS_TextLabel};
     OccHandle<AIS_Point> m_gfxPnt1;
     OccHandle<AIS_Point> m_gfxPnt2;
+    // Axis steps of the straight distance. Drawn only when two or more of ΔX, ΔY, ΔZ
+    // are non-zero, so A² = ΔX² + ΔY² + ΔZ² is visible as a right triangle (or a 3D step).
+    OccHandle<AIS_Line> m_gfxDeltaX;
+    OccHandle<AIS_Line> m_gfxDeltaY;
+    OccHandle<AIS_Line> m_gfxDeltaZ;
+    OccHandle<AIS_TextLabel> m_gfxDeltaXText;
+    OccHandle<AIS_TextLabel> m_gfxDeltaYText;
+    OccHandle<AIS_TextLabel> m_gfxDeltaZText;
 };
 
 // --
