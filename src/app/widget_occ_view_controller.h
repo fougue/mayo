@@ -124,6 +124,7 @@ private:
     View3dNavigationStyle m_navigStyle = View3dNavigationStyle::Mayo;
     InputSequence m_inputSequence;
     std::unique_ptr<ActionMatcher> m_actionMatcher;
+    bool m_useKeyboardGrab = true;
 };
 
 } // namespace Mayo
