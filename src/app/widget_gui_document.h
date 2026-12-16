@@ -52,6 +52,10 @@ private:
     void toggleWidgetMeasure(bool on);
     void exclusiveButtonCheck(const ButtonFlat* btn);
 
+    void fitAll();
+    void fitAll(unsigned bndBoxFlags); // GuiDocument::GraphicsBoundingBoxFlags
+    void handleSpaceMouseButton(Aspect_VKey key);
+
     void createMenuViewProjections(QWidget* container);
     void createMenuItemVisibility(QWidget* container);
     QRect viewControlsRect() const;

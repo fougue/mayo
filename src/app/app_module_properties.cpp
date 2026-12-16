@@ -45,6 +45,7 @@ AppModuleProperties::AppModuleProperties(Settings* settings)
       m_settings(settings)
 {
     const auto sectionId_systemUnits = settings->addSection(groupId_system, textId("units"));
+    const auto sectionId_graphicsSpaceMouse = settings->addSection(groupId_graphics, textId("spaceMouse"));
     const auto sectionId_graphicsClipPlanes = settings->addSection(groupId_graphics, textId("clipPlanes"));
     const auto sectionId_graphicsMeshDefaults = settings->addSection(groupId_graphics, textId("meshDefaults"));
 
@@ -86,6 +87,18 @@ AppModuleProperties::AppModuleProperties(Settings* settings)
     settings->addSetting(&this->defaultShowOriginTrihedron, groupId_graphics);
     settings->addSetting(&this->instantZoomFactor, groupId_graphics);
     settings->addSetting(&this->turnViewAngleIncrement, groupId_graphics);
+    // -- SpaceMouse
+    settings->addSetting(&this->spaceMouseSensitivity, sectionId_graphicsSpaceMouse);
+    settings->addSetting(&this->spaceMouseDeadZone, sectionId_graphicsSpaceMouse);
+    settings->addSetting(&this->spaceMouseDominantAxisOnly, sectionId_graphicsSpaceMouse);
+    settings->addSetting(&this->spaceMouseInvertTranslation, sectionId_graphicsSpaceMouse);
+    settings->addSetting(&this->spaceMouseInvertRotation, sectionId_graphicsSpaceMouse);
+    this->spaceMouseSensitivity.setRange(10, 500);
+    this->spaceMouseSensitivity.setSingleStep(10);
+    this->spaceMouseSensitivity.setConstraintsEnabled(true);
+    this->spaceMouseDeadZone.setRange(0, 50);
+    this->spaceMouseDeadZone.setSingleStep(5);
+    this->spaceMouseDeadZone.setConstraintsEnabled(true);
     // -- Clip planes
     settings->addSetting(&this->clipPlanesCappingOn, sectionId_graphicsClipPlanes);
     settings->addSetting(&this->clipPlanesCappingHatchOn, sectionId_graphicsClipPlanes);
@@ -120,6 +133,13 @@ AppModuleProperties::AppModuleProperties(Settings* settings)
         this->defaultShowOriginTrihedron.setValue(true);
         this->instantZoomFactor.setValue(5.);
         this->turnViewAngleIncrement.setQuantity(5 * Quantity_Degree);
+    });
+    settings->addResetFunction(sectionId_graphicsSpaceMouse, [this]{
+        this->spaceMouseSensitivity.setValue(100);
+        this->spaceMouseDeadZone.setValue(0);
+        this->spaceMouseDominantAxisOnly.setValue(false);
+        this->spaceMouseInvertTranslation.setValue(false);
+        this->spaceMouseInvertRotation.setValue(false);
     });
     settings->addResetFunction(groupId_meshing, [this]{
         this->meshingQuality.setValue(BRepMeshingOptions::Quality::Normal);
@@ -242,6 +262,24 @@ void AppModuleProperties::retranslate()
         textIdTr("Angle increment used to turn(rotate) the 3D view around the normal of the view plane(Z axis frame reference)")
     );
     this->viewCubeCorner.setDescription(textIdTr("Corner where 3D view cube is located"));
+
+    // -- Graphics/SpaceMouse
+    this->spaceMouseSensitivity.setDescription(
+        textIdTr("Speed of 3D view navigation with a 3D mouse(SpaceMouse), in percent")
+    );
+    this->spaceMouseDeadZone.setDescription(
+        textIdTr("Part of the 3D mouse cap travel ignored around the rest position, in percent\n"
+                 "Increase this value if the view drifts while the cap is released")
+    );
+    this->spaceMouseDominantAxisOnly.setDescription(
+        textIdTr("Only the strongest 3D mouse movement(single pan, zoom or rotation axis) is applied")
+    );
+    this->spaceMouseInvertTranslation.setDescription(
+        textIdTr("Reverse direction of 3D mouse pan and zoom")
+    );
+    this->spaceMouseInvertRotation.setDescription(
+        textIdTr("Reverse direction of 3D mouse rotations")
+    );
 
     // -- Graphics/ClipPlanes
     this->defaultShowOriginTrihedron.setDescription(

@@ -85,6 +85,12 @@ public:
     PropertyBool defaultShowOriginTrihedron{ this, textId("defaultShowOriginTrihedron") };
     PropertyDouble instantZoomFactor{ this, textId("instantZoomFactor") };
     PropertyAngle turnViewAngleIncrement{ this, textId("turnViewAngleIncrement") };
+    // -- Graphics/SpaceMouse
+    PropertyInt spaceMouseSensitivity{ this, textId("spaceMouseSensitivity") }; // %
+    PropertyInt spaceMouseDeadZone{ this, textId("spaceMouseDeadZone") }; // %
+    PropertyBool spaceMouseDominantAxisOnly{ this, textId("spaceMouseDominantAxisOnly") };
+    PropertyBool spaceMouseInvertTranslation{ this, textId("spaceMouseInvertTranslation") };
+    PropertyBool spaceMouseInvertRotation{ this, textId("spaceMouseInvertRotation") };
     // -- Graphics/ClipPlanes
     PropertyBool clipPlanesCappingOn{ this, textId("cappingOn") };
     PropertyBool clipPlanesCappingHatchOn{ this, textId("cappingHatchOn") };
