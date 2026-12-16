@@ -18,6 +18,7 @@
 #include <Standard_Version.hxx>
 
 #include <algorithm>
+#include <cstdint>
 
 #if defined(Q_OS_WIN) && OCC_VERSION_HEX >= 0x070500
 #  define MAYO_SPACEMOUSE_WIN_RAWINPUT
@@ -43,6 +44,14 @@ constexpr double SpaceMouse_MaxTimeStep = 0.1;
 double clampAxis(double value)
 {
     return std::clamp(value, -1., 1.);
+}
+
+// Raw axis values of HID reports are signed 16-bit little-endian integers, nominal range is
+// [-350, 350] but values can go beyond at full deflection(they're clamped later on)
+[[maybe_unused]] double hidAxisValue(const uint8_t* data)
+{
+    const auto raw = static_cast<int16_t>(uint16_t(data[0]) | (uint16_t(data[1]) << 8));
+    return raw / 350.;
 }
 
 #ifdef MAYO_SPACEMOUSE_WIN_RAWINPUT
@@ -132,18 +141,22 @@ private:
         if (size == 0)
             return;
 
+        // Note: axis values are not decoded with WNT_HIDSpaceMouse::Translation()/Rotation(), as
+        //       these functions switch to range [-32767, 32767] as soon as a raw value exceeds 350,
+        //       which makes navigation stall at full deflection
         const WNT_HIDSpaceMouse report(productId, data, size);
-        constexpr bool isQuadric = false;
         if (report.IsTranslation()) {
-            bool isIdle = true;
-            const auto vec = report.Translation(isIdle, isQuadric);
-            m_spaceMouse->setTranslation(vec.x(), vec.y(), vec.z());
+            const uint8_t* vec = data + 1; // Skip report ID
+            m_spaceMouse->setTranslation(hidAxisValue(vec), hidAxisValue(vec + 2), hidAxisValue(vec + 4));
+            // Some devices send translation and rotation in a single report
+            if (report.IsRotation()) {
+                vec += 6;
+                m_spaceMouse->setRotation(hidAxisValue(vec), hidAxisValue(vec + 2), hidAxisValue(vec + 4));
+            }
         }
-
-        if (report.IsRotation()) {
-            bool isIdle = true;
-            const auto vec = report.Rotation(isIdle, isQuadric);
-            m_spaceMouse->setRotation(vec.x(), vec.y(), vec.z());
+        else if (report.IsRotation()) {
+            const uint8_t* vec = data + 1; // Skip report ID
+            m_spaceMouse->setRotation(hidAxisValue(vec), hidAxisValue(vec + 2), hidAxisValue(vec + 4));
         }
 
         if (report.IsKeyState()) {
