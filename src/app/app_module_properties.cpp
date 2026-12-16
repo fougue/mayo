@@ -134,7 +134,7 @@ AppModuleProperties::AppModuleProperties(Settings* settings)
     });
     settings->addResetFunction(sectionId_graphicsSpaceMouse, [this]{
         this->spaceMouseSensitivity.setValue(100);
-        this->spaceMouseDeadZone.setValue(10);
+        this->spaceMouseDeadZone.setValue(0);
         this->spaceMouseDominantAxisOnly.setValue(false);
     });
     settings->addResetFunction(groupId_meshing, [this]{

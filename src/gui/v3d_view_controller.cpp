@@ -67,18 +67,6 @@ SpaceMouseMotion filterSpaceMouseMotion(SpaceMouseMotion motion, const SpaceMous
         *axis = std::copysign(magnitude, *axis);
     }
 
-    // Cross-talk suppression: the cap can't be tilted forward/backward without being pushed a bit
-    // as well, the same goes for rolling and sliding sideways
-    // Only the strongest input of such coupled axes is kept
-    auto fnKeepStrongest = [](double& a, double& b) {
-        if (std::abs(a) >= std::abs(b))
-            b = 0.;
-        else
-            a = 0.;
-    };
-    fnKeepStrongest(motion.rx, motion.ty);
-    fnKeepStrongest(motion.ry, motion.tx);
-
     if (options.dominantAxisOnly) {
         double* axisMax = *std::max_element(std::begin(axes), std::end(axes), [](double* a, double* b) {
             return std::abs(*a) < std::abs(*b);
