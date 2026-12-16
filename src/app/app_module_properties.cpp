@@ -91,6 +91,8 @@ AppModuleProperties::AppModuleProperties(Settings* settings)
     settings->addSetting(&this->spaceMouseSensitivity, sectionId_graphicsSpaceMouse);
     settings->addSetting(&this->spaceMouseDeadZone, sectionId_graphicsSpaceMouse);
     settings->addSetting(&this->spaceMouseDominantAxisOnly, sectionId_graphicsSpaceMouse);
+    settings->addSetting(&this->spaceMouseInvertTranslation, sectionId_graphicsSpaceMouse);
+    settings->addSetting(&this->spaceMouseInvertRotation, sectionId_graphicsSpaceMouse);
     this->spaceMouseSensitivity.setRange(10, 500);
     this->spaceMouseSensitivity.setSingleStep(10);
     this->spaceMouseSensitivity.setConstraintsEnabled(true);
@@ -136,6 +138,8 @@ AppModuleProperties::AppModuleProperties(Settings* settings)
         this->spaceMouseSensitivity.setValue(100);
         this->spaceMouseDeadZone.setValue(0);
         this->spaceMouseDominantAxisOnly.setValue(false);
+        this->spaceMouseInvertTranslation.setValue(false);
+        this->spaceMouseInvertRotation.setValue(false);
     });
     settings->addResetFunction(groupId_meshing, [this]{
         this->meshingQuality.setValue(BRepMeshingOptions::Quality::Normal);
@@ -269,6 +273,12 @@ void AppModuleProperties::retranslate()
     );
     this->spaceMouseDominantAxisOnly.setDescription(
         textIdTr("Only the strongest 3D mouse movement(single pan, zoom or rotation axis) is applied")
+    );
+    this->spaceMouseInvertTranslation.setDescription(
+        textIdTr("Reverse direction of 3D mouse pan and zoom")
+    );
+    this->spaceMouseInvertRotation.setDescription(
+        textIdTr("Reverse direction of 3D mouse rotations")
     );
 
     // -- Graphics/ClipPlanes

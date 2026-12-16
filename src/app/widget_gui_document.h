@@ -53,6 +53,7 @@ private:
     void exclusiveButtonCheck(const ButtonFlat* btn);
 
     void fitAll();
+    void fitAll(unsigned bndBoxFlags); // GuiDocument::GraphicsBoundingBoxFlags
     void handleSpaceMouseButton(Aspect_VKey key);
 
     void createMenuViewProjections(QWidget* container);

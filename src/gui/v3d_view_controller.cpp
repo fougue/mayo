@@ -67,6 +67,18 @@ SpaceMouseMotion filterSpaceMouseMotion(SpaceMouseMotion motion, const SpaceMous
         *axis = std::copysign(magnitude, *axis);
     }
 
+    if (options.invertTranslation) {
+        motion.tx = -motion.tx;
+        motion.ty = -motion.ty;
+        motion.tz = -motion.tz;
+    }
+
+    if (options.invertRotation) {
+        motion.rx = -motion.rx;
+        motion.ry = -motion.ry;
+        motion.rz = -motion.rz;
+    }
+
     if (options.dominantAxisOnly) {
         double* axisMax = *std::max_element(std::begin(axes), std::end(axes), [](double* a, double* b) {
             return std::abs(*a) < std::abs(*b);

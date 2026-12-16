@@ -40,6 +40,9 @@ struct SpaceMouseOptions {
     double deadZone = 0.;
     // Only the axis with the strongest input is taken into account
     bool dominantAxisOnly = false;
+    // Reverse direction of pan/zoom and of rotation axes
+    bool invertTranslation = false;
+    bool invertRotation = false;
 };
 
 class V3dViewController {

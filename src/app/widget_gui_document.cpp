@@ -117,7 +117,7 @@ WidgetGuiDocument::WidgetGuiDocument(GuiDocument* guiDoc, QWidget* parent)
         if (view == m_qtOccView->v3dView())
             m_qtOccView->redraw();
     });
-    QObject::connect(m_btnFitAll, &ButtonFlat::clicked, this, &WidgetGuiDocument::fitAll);
+    QObject::connect(m_btnFitAll, &ButtonFlat::clicked, this, [=]{ this->fitAll(); });
     QObject::connect(m_btnGrid, &ButtonFlat::checked, this, &WidgetGuiDocument::toggleWidgetGrid);
     QObject::connect(m_btnEditClipping, &ButtonFlat::checked, this, &WidgetGuiDocument::toggleWidgetClipPlanes);
     QObject::connect(m_btnExplode, &ButtonFlat::checked, this, &WidgetGuiDocument::toggleWidgetExplode);
@@ -380,8 +380,12 @@ void WidgetGuiDocument::createMenuViewProjections(QWidget* container)
 
 void WidgetGuiDocument::fitAll()
 {
+    this->fitAll(unsigned(GuiDocument::OnlySelectedGraphics | GuiDocument::OnlyVisibleGraphics));
+}
+
+void WidgetGuiDocument::fitAll(unsigned bndBoxFlags)
+{
     m_guiDoc->runViewCameraAnimation([=](OccHandle<V3d_View> view) {
-        auto bndBoxFlags = GuiDocument::OnlySelectedGraphics | GuiDocument::OnlyVisibleGraphics;
         GraphicsUtils::V3dView_fitAll(view, this->guiDocument()->graphicsBoundingBox(bndBoxFlags));
     });
 }
@@ -394,7 +398,8 @@ void WidgetGuiDocument::handleSpaceMouseButton(Aspect_VKey key)
     };
 
     switch (key) {
-    case Aspect_VKey_ViewFitAll:       return this->fitAll();
+    // "Fit" button of the 3D mouse always shows the whole model, whatever the current selection
+    case Aspect_VKey_ViewFitAll:       return this->fitAll(unsigned(GuiDocument::OnlyVisibleGraphics));
     case Aspect_VKey_ViewTop:          return fnSetViewOrientation(V3d_Zpos);
     case Aspect_VKey_ViewBottom:       return fnSetViewOrientation(V3d_Zneg);
     case Aspect_VKey_ViewLeft:         return fnSetViewOrientation(V3d_Xneg);

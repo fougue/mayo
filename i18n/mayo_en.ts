@@ -292,6 +292,14 @@
         <translation>Dominant Axis Only</translation>
     </message>
     <message>
+        <source>spaceMouseInvertTranslation</source>
+        <translation>Invert Pan/Zoom</translation>
+    </message>
+    <message>
+        <source>spaceMouseInvertRotation</source>
+        <translation>Invert Rotation</translation>
+    </message>
+    <message>
         <location filename="../src/app/app_module_properties.cpp" line="49"/>
         <source>meshDefaults</source>
         <translation>Mesh Defaults</translation>
