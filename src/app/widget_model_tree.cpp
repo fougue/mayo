@@ -10,13 +10,25 @@
 #include "../base/document.h"
 #include "../gui/gui_application.h"
 #include "../qtcommon/qtcore_utils.h"
+#include "item_selection.h"
 #include "item_view_buttons.h"
+#include "object_visibility_menu.h"
+#include "qtgui_utils.h"
 #include "theme.h"
 #include "widget_model_tree_builder.h"
 
 #include <QtCore/QtDebug>
 #include <QtCore/QMetaType>
+#include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
+#include <QtWidgets/QLineEdit>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#  include <QtGui/QShortcut>
+#else
+#  include <QtWidgets/QShortcut>
+#endif
+
+#include <functional>
 #include <QtWidgets/QTreeWidget>
 #include <QtWidgets/QTreeWidgetItemIterator>
 
@@ -43,6 +55,8 @@ class TreeWidget : public QTreeWidget {
 public:
     using QTreeWidget::QTreeWidget; // Inherit QTreeWidget constructors
 
+    std::function<void(QTreeWidgetItem*, const QPoint&)> onItemRightClicked;
+
     QModelIndex indexFromItem(QTreeWidgetItem* item, int column = 0) const {
         return QTreeWidget::indexFromItem(item, column);
     }
@@ -54,7 +68,9 @@ public:
 protected:
     void mousePressEvent(QMouseEvent* event) override
     {
-        if (event->buttons().testFlag(Qt::RightButton)) {
+        if (event->button() == Qt::RightButton) {
+            if (onItemRightClicked)
+                onItemRightClicked(this->itemAt(event->pos()), QtGuiUtils::globalPosition(event));
         }
         else {
             QTreeWidget::mousePressEvent(event);
@@ -118,6 +134,27 @@ static void setTreeItemDocumentTreeNode(QTreeWidgetItem* treeItem, const Documen
     treeItem->setData(0, TreeItemDocumentTreeNodeRole, QVariant::fromValue(node));
 }
 
+static std::uint64_t treeExpansionKey(Document::Identifier documentId, TreeNodeId nodeId)
+{
+    return (std::uint64_t(std::uint32_t(documentId)) << 32) | std::uint64_t(nodeId);
+}
+
+static bool treeItemExpansionKey(const QTreeWidgetItem* treeItem, std::uint64_t* key)
+{
+    if (WidgetModelTree::holdsDocument(treeItem)) {
+        *key = treeExpansionKey(treeItemDocument(treeItem)->identifier(), 0);
+        return true;
+    }
+
+    if (WidgetModelTree::holdsDocumentTreeNode(treeItem)) {
+        const DocumentTreeNode node = treeItemDocumentTreeNode(treeItem);
+        *key = treeExpansionKey(node.document()->identifier(), node.id());
+        return true;
+    }
+
+    return false;
+}
+
 static ApplicationItem toApplicationItem(const QTreeWidgetItem* treeItem)
 {
     const TreeItemType type = Internal::treeItemType(treeItem);
@@ -140,6 +177,19 @@ WidgetModelTree::WidgetModelTree(QWidget* widget)
 {
     m_ui->setupUi(this);
     m_ui->treeWidget_Model->setUniformRowHeights(true);
+    m_ui->lineEdit_Search->setPlaceholderText(tr("Search"));
+    m_ui->lineEdit_Search->setClearButtonEnabled(true);
+    m_ui->lineEdit_Search->setVisible(false);
+    m_ui->lineEdit_Search->installEventFilter(this);
+    QObject::connect(
+        m_ui->lineEdit_Search, &QLineEdit::textChanged,
+        this, &WidgetModelTree::onSearchTextChanged
+    );
+    QObject::connect(m_ui->lineEdit_Search, &QLineEdit::returnPressed, this, [=]{
+        m_ui->treeWidget_Model->setFocus();
+    });
+    auto searchShortcut = new QShortcut(QKeySequence::Find, this);
+    QObject::connect(searchShortcut, &QShortcut::activated, this, &WidgetModelTree::openSearch);
     for (const BuilderPtr& ptrBuilder : Internal::arrayPrototypeBuilder()) {
         m_vecBuilder.push_back(ptrBuilder->clone());
         m_vecBuilder.back()->setTreeWidget(m_ui->treeWidget_Model);
@@ -171,6 +221,18 @@ WidgetModelTree::WidgetModelTree(QWidget* widget)
     });
 
     this->connectTreeModelDataChanged(true);
+
+    m_ui->treeWidget_Model->onItemRightClicked = [this](QTreeWidgetItem* item, const QPoint& globalPos) {
+        if (!item || !m_guiApp || !holdsDocumentTreeNode(item))
+            return;
+
+        const DocumentTreeNode node = Internal::treeItemDocumentTreeNode(item);
+        GuiDocument* guiDoc = m_guiApp->findGuiDocument(node.document());
+        if (!guiDoc)
+            return;
+
+        popupObjectVisibilityMenu(this, guiDoc, node.id(), globalPos);
+    };
 }
 
 WidgetModelTree::~WidgetModelTree()
@@ -192,6 +254,8 @@ void WidgetModelTree::refreshItemText(const ApplicationItem& appItem)
         if (treeItemDocItem)
             this->findSupportBuilder(node)->refreshTextTreeItem(node, treeItemDocItem);
     }
+
+    this->reapplyItemFilter();
 }
 
 void WidgetModelTree::registerGuiApplication(GuiApplication* guiApp)
@@ -273,11 +337,13 @@ void WidgetModelTree::onDocumentAdded(const DocumentPtr& doc)
     Internal::setTreeItemDocument(treeItem, doc);
     Q_ASSERT(Internal::treeItemDocument(treeItem) == doc);
     m_ui->treeWidget_Model->addTopLevelItem(treeItem);
+    this->reapplyItemFilter();
 }
 
 void WidgetModelTree::onDocumentAboutToClose(const DocumentPtr& doc)
 {
     delete this->findTreeItem(doc);
+    this->reapplyItemFilter();
 }
 
 void WidgetModelTree::onDocumentNameChanged(const DocumentPtr& doc, const std::string& /*name*/)
@@ -285,6 +351,8 @@ void WidgetModelTree::onDocumentNameChanged(const DocumentPtr& doc, const std::s
     QTreeWidgetItem* treeItem = this->findTreeItem(doc);
     if (treeItem)
         this->findSupportBuilder(doc)->refreshTextTreeItem(doc, treeItem);
+
+    this->reapplyItemFilter();
 }
 
 QTreeWidgetItem* WidgetModelTree::loadDocumentEntity(const DocumentTreeNode& node)
@@ -319,6 +387,178 @@ QTreeWidgetItem* WidgetModelTree::findTreeItem(const DocumentTreeNode& node) con
     return nullptr;
 }
 
+void WidgetModelTree::openSearch()
+{
+    emit this->searchRequested();
+    if (!this->isVisible())
+        return;
+
+    m_ui->lineEdit_Search->show();
+    m_ui->lineEdit_Search->setFocus(Qt::ShortcutFocusReason);
+    m_ui->lineEdit_Search->selectAll();
+}
+
+bool WidgetModelTree::searchBoxHasFocus() const
+{
+    return m_ui->lineEdit_Search->hasFocus();
+}
+
+bool WidgetModelTree::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_ui->lineEdit_Search
+            && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto keyEvent = static_cast<QKeyEvent*>(event);
+        if (keyEvent->key() == Qt::Key_Escape && keyEvent->modifiers() == Qt::NoModifier) {
+            event->accept();
+            if (event->type() == QEvent::KeyPress && !keyEvent->isAutoRepeat())
+                this->closeSearch();
+
+            return true;
+        }
+    }
+
+    return QWidget::eventFilter(watched, event);
+}
+
+void WidgetModelTree::closeSearch()
+{
+    m_ui->lineEdit_Search->clear();
+    m_ui->lineEdit_Search->hide();
+    m_ui->treeWidget_Model->setFocus();
+}
+
+bool WidgetModelTree::hasTreeItem(const DocumentTreeNode& node) const
+{
+    return this->findTreeItem(node) != nullptr;
+}
+
+QString WidgetModelTree::itemDisplayName(const DocumentTreeNode& node) const
+{
+    const QTreeWidgetItem* treeItem = this->findTreeItem(node);
+    if (!treeItem)
+        return {};
+
+    return treeItem->text(0);
+}
+
+void WidgetModelTree::selectAllWithSameName(const DocumentTreeNode& node)
+{
+    if (!m_guiApp || !node.isValid())
+        return;
+
+    const QTreeWidgetItem* treeItem = this->findTreeItem(node);
+    if (!treeItem)
+        return;
+
+    const std::vector<ApplicationItem> items = this->itemsWithDisplayName(node.document(), treeItem->text(0));
+    replaceApplicationSelection(m_guiApp, items);
+}
+
+std::vector<ApplicationItem> WidgetModelTree::itemsWithDisplayName(
+        const DocumentPtr& doc, const QString& name) const
+{
+    std::vector<ApplicationItem> items;
+    QTreeWidgetItem* docItem = this->findTreeItem(doc);
+    if (!docItem)
+        return items;
+
+    for (QTreeWidgetItemIterator it(docItem); *it; ++it) {
+        if (!holdsDocumentTreeNode(*it))
+            continue;
+
+        if ((*it)->text(0) == name)
+            items.push_back(Internal::toApplicationItem(*it));
+    }
+
+    return items;
+}
+
+void WidgetModelTree::reapplyItemFilter()
+{
+    if (!m_searchFilterActive)
+        return;
+
+    this->applySearchFilter(m_ui->lineEdit_Search->text());
+}
+
+void WidgetModelTree::onSearchTextChanged(const QString& text)
+{
+    this->applySearchFilter(text);
+}
+
+void WidgetModelTree::applySearchFilter(const QString& text)
+{
+    const QString query = text.trimmed();
+    if (query.isEmpty()) {
+        this->clearSearchFilter();
+        return;
+    }
+
+    if (!m_searchFilterActive)
+        this->rememberTreeExpansion();
+
+    m_searchFilterActive = true;
+    QTreeWidget* tree = m_ui->treeWidget_Model;
+    tree->setUpdatesEnabled(false);
+    for (int i = 0; i < tree->topLevelItemCount(); ++i)
+        this->filterTreeItem(tree->topLevelItem(i), query);
+
+    tree->setUpdatesEnabled(true);
+}
+
+void WidgetModelTree::clearSearchFilter()
+{
+    if (!m_searchFilterActive)
+        return;
+
+    QTreeWidget* tree = m_ui->treeWidget_Model;
+    tree->setUpdatesEnabled(false);
+    for (QTreeWidgetItemIterator it(tree); *it; ++it)
+        (*it)->setHidden(false);
+
+    this->restoreTreeExpansion();
+    m_expansionBeforeSearch.clear();
+    m_searchFilterActive = false;
+    tree->setUpdatesEnabled(true);
+}
+
+void WidgetModelTree::restoreTreeExpansion()
+{
+    for (QTreeWidgetItemIterator it(m_ui->treeWidget_Model); *it; ++it) {
+        std::uint64_t key = 0;
+        if (!Internal::treeItemExpansionKey(*it, &key))
+            continue;
+
+        auto itExpansion = m_expansionBeforeSearch.find(key);
+        if (itExpansion != m_expansionBeforeSearch.cend())
+            (*it)->setExpanded(itExpansion->second);
+    }
+}
+
+void WidgetModelTree::rememberTreeExpansion()
+{
+    m_expansionBeforeSearch.clear();
+    for (QTreeWidgetItemIterator it(m_ui->treeWidget_Model); *it; ++it) {
+        std::uint64_t key = 0;
+        if (Internal::treeItemExpansionKey(*it, &key))
+            m_expansionBeforeSearch.insert({ key, (*it)->isExpanded() });
+    }
+}
+
+bool WidgetModelTree::filterTreeItem(QTreeWidgetItem* item, const QString& query)
+{
+    bool descendantMatches = false;
+    for (int i = 0; i < item->childCount(); ++i)
+        descendantMatches = this->filterTreeItem(item->child(i), query) || descendantMatches;
+
+    const bool matches = item->text(0).contains(query, Qt::CaseInsensitive);
+    item->setHidden(!matches && !descendantMatches);
+    if (descendantMatches)
+        item->setExpanded(true);
+
+    return matches || descendantMatches;
+}
+
 WidgetModelTreeBuilder* WidgetModelTree::findSupportBuilder(const DocumentPtr& doc) const
 {
     auto it = std::find_if(
@@ -348,12 +588,15 @@ void WidgetModelTree::onDocumentEntityAdded(const DocumentPtr& doc, TreeNodeId e
         treeDoc->addChild(treeDocEntity);
         treeDoc->setExpanded(true);
     }
+
+    this->reapplyItemFilter();
 }
 
 void WidgetModelTree::onDocumentEntityAboutToBeDestroyed(const DocumentPtr& doc, TreeNodeId entityId)
 {
     QTreeWidgetItem* treeItem = this->findTreeItem({ doc, entityId });
     delete treeItem;
+    this->reapplyItemFilter();
 }
 
 void WidgetModelTree::onTreeWidgetDocumentSelectionChanged(
@@ -387,18 +630,27 @@ void WidgetModelTree::onApplicationItemSelectionModelChanged(
     this->connectTreeWidgetDocumentSelectionChanged(false);
     auto _ = gsl::finally([=] { this->connectTreeWidgetDocumentSelectionChanged(true); });
 
-    auto fnSetSelected = [=](gsl::span<const ApplicationItem> spanAppItem, bool on) {
+    auto fnSetSelected = [&](gsl::span<const ApplicationItem> spanAppItem, bool on) {
+        bool revealed = false;
         for (const ApplicationItem& appItem : spanAppItem) {
-            if (!appItem.isDocumentTreeNode())
-                continue;
+            QTreeWidgetItem* treeItem = nullptr;
+            if (appItem.isDocument())
+                treeItem = this->findTreeItem(appItem.document());
+            else if (appItem.isDocumentTreeNode())
+                treeItem = this->findTreeItem(appItem.documentTreeNode());
 
-            QTreeWidgetItem* treeItem = this->findTreeItem(appItem.documentTreeNode());
             if (!treeItem)
                 continue;
 
             treeItem->setSelected(on);
-            if (on)
-                m_ui->treeWidget_Model->scrollToItem(treeItem);
+            if (!on || revealed)
+                continue;
+
+            for (QTreeWidgetItem* parentItem = treeItem->parent(); parentItem; parentItem = parentItem->parent())
+                parentItem->setExpanded(true);
+
+            m_ui->treeWidget_Model->scrollToItem(treeItem);
+            revealed = true;
         }
     };
 

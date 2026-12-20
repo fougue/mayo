@@ -17,6 +17,7 @@
 #include <gsl/span>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace Mayo {
 
@@ -77,6 +78,14 @@ struct MeasureArea {
     QuantityArea value;
 };
 
+// Multi-step path through picked points, in click order.
+// Latest-segment figures are the step from the previous point.
+// From-start X/Y/Z are coordinate deltas from the first point.
+// From-start total is the sum of the segment lengths, not the straight-line distance.
+struct MeasurePath {
+    std::vector<gp_Pnt> points;
+};
+
 // Measure of the bounding box of an entity
 struct MeasureBoundingBox {
     // Lower corner of the bounding box
@@ -129,7 +138,8 @@ using MeasureValue = std::variant<
             MeasureAngle,
             MeasureLength,
             MeasureArea,
-            MeasureBoundingBox
+            MeasureBoundingBox,
+            MeasurePath
       >;
 
 bool MeasureValue_isValid(const MeasureValue& res);

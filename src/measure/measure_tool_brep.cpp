@@ -363,6 +363,7 @@ gsl::span<const GraphicsObjectSelectionMode> MeasureToolBRep::selectionModes(Mea
         static const GraphicsObjectSelectionMode modes[] = { AIS_Shape::SelectionMode(TopAbs_EDGE) };
         return modes;
     }
+    case MeasureType::Path:
     case MeasureType::MinDistance:
     case MeasureType::CenterDistance: {
         static const GraphicsObjectSelectionMode modes[] = {

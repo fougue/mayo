@@ -39,8 +39,12 @@ public:
 
     QColor panelBackgroundColor() const;
 
+    // Shows a small bubble with the hovered part name. An empty name hides it.
+    void setHoveredPartName(const QString& name, const QPoint& viewPos);
+
 protected:
     void resizeEvent(QResizeEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     QWidget* createWidgetPanelContainer(QWidget* widgetContents);
@@ -78,6 +82,7 @@ private:
     ButtonFlat* m_btnEditClipping = nullptr;
     ButtonFlat* m_btnExplode = nullptr;
     ButtonFlat* m_btnMeasure = nullptr;
+    QWidget* m_partNameBubble = nullptr;
 };
 
 } // namespace Mayo

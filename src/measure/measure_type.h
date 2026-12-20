@@ -13,6 +13,7 @@ enum class MeasureType {
     CircleCenter,
     CircleDiameter,
     MinDistance,
+    Path,
     CenterDistance,
     Angle,
     Length,
