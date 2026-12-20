@@ -33,8 +33,8 @@ public:
         int currentIndex() const { return m_currentIndex; }
     private:
         bool skipForeignDocuments();
-        const Application* m_app = nullptr;
-        int m_currentIndex = -1;
+        const Application* m_app{nullptr};
+        int m_currentIndex{-1};
     };
 
     int documentCount() const;
@@ -85,7 +85,7 @@ public: // -- from TDocStd_Application
 
     DEFINE_STANDARD_RTTI_INLINE(Application, XCAFApp_Application)
 
-private: // Implementation
+private:
     friend class Document;
 
     void notifyDocumentAboutToClose(Document::Identifier docIdent);

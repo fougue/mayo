@@ -54,12 +54,6 @@ public:
 
 class Settings::Private {
 public:
-    Private()
-        : m_storage(new VoidStorage),
-          m_propValueConverter(&m_defaultPropValueConverter)
-    {
-    }
-
     Settings_Group& group(Settings::GroupIndex index) {
         return m_vecGroup.at(index.get());
     }
@@ -99,11 +93,11 @@ public:
 
     Settings::Storage& storage() { return *m_storage.get(); }
 
-    std::unique_ptr<Settings::Storage> m_storage;
+    std::unique_ptr<Settings::Storage> m_storage{new VoidStorage};
     std::vector<Settings_Group> m_vecGroup;
     std::vector<SectionResetFunction> m_vecSectionResetFn;
     const PropertyValueConversion m_defaultPropValueConverter;
-    const PropertyValueConversion* m_propValueConverter = nullptr;
+    const PropertyValueConversion* m_propValueConverter{&m_defaultPropValueConverter};
 };
 
 Settings::Settings()

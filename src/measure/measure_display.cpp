@@ -7,7 +7,6 @@
 
 #include "../base/geom_utils.h"
 #include "../base/occ_handle.h"
-#include "../base/text_id.h"
 #include "../base/unit_system.h"
 #include "measure_tool.h"
 
@@ -54,6 +53,10 @@ Quantity_Color axisColorZ()
 {
     return Quantity_Color(0., 119. / 255., 1., Quantity_TOC_RGB); // #0077FF
 }
+
+constexpr std::string_view strRedColor   = "#ff8a80";
+constexpr std::string_view strGreenColor = "#7ee787";
+constexpr std::string_view strBlueColor  = "#6cb6ff";
 
 } // namespace
 
@@ -129,7 +132,7 @@ void BaseMeasureDisplay::sumAdd(const IMeasureDisplay& /*other*/)
 
 std::string_view BaseMeasureDisplay::sumTextOr(std::string_view singleItemText) const
 {
-    return m_sumCount > 1 ? MeasureDisplayI18N::textIdTr("Sum") : singleItemText;
+    return m_sumCount > 1 ? textIdTr("Sum") : singleItemText;
 }
 
 std::string BaseMeasureDisplay::text(const gp_Pnt& pnt, const MeasureDisplayConfig& config)
@@ -138,10 +141,14 @@ std::string BaseMeasureDisplay::text(const gp_Pnt& pnt, const MeasureDisplayConf
     auto trPntY = UnitSystem::translateLength(pnt.Y() * Quantity_Millimeter, config.lengthUnit);
     auto trPntZ = UnitSystem::translateLength(pnt.Z() * Quantity_Millimeter, config.lengthUnit);
     const std::string str = fmt::format(
-        MeasureDisplayI18N::textIdTr("(<font color=\"#FF5500\">X</font>{0} "
-                                     "<font color=\"#55FF00\">Y</font>{1} "
-                                     "<font color=\"#0077FF\">Z</font>{2}){3}"),
-        text(trPntX, config), text(trPntY, config), text(trPntZ, config),
+        textIdTr(
+            "(<font color=\"{0}\"><tt> {1} </tt></font> "
+            "<font color=\"{2}\"><tt>{3} </tt></font> "
+            "<font color=\"{4}\"><tt>{5} </tt></font>) {6}"
+        ),
+        strRedColor,   text(trPntX, config),
+        strGreenColor, text(trPntY, config),
+        strBlueColor,  text(trPntZ, config),
         trPntX.strUnit
     );
     return str;
@@ -152,10 +159,20 @@ std::string BaseMeasureDisplay::text(double value, const MeasureDisplayConfig& c
     return to_stdString(value, config.doubleToStringOptions);
 }
 
+std::string BaseMeasureDisplay::text(
+        std::string_view strLabel,
+        const UnitSystem::TranslateResult& trQty,
+        const MeasureDisplayConfig& config
+    )
+{
+    const std::string strValue = BaseMeasureDisplay::text(trQty, config);
+    return fmt::format(textIdTr("{0}: <tt>{1}</tt> {2}"), strLabel, strValue, trQty.strUnit);
+}
+
 std::string BaseMeasureDisplay::graphicsText(const gp_Pnt& pnt, const MeasureDisplayConfig& config)
 {
     const std::string BaseMeasureDisplay = fmt::format(
-        MeasureDisplayI18N::textIdTr(" X{0} Y{1} Z{2}"),
+        textIdTr(" X{0} Y{1} Z{2}"),
         text(UnitSystem::translateLength(pnt.X() * Quantity_Millimeter, config.lengthUnit), config),
         text(UnitSystem::translateLength(pnt.Y() * Quantity_Millimeter, config.lengthUnit), config),
         text(UnitSystem::translateLength(pnt.Z() * Quantity_Millimeter, config.lengthUnit), config)
@@ -191,7 +208,8 @@ void BaseMeasureDisplay::applyGraphicsDefaults(IMeasureDisplay* measureDisplay)
             gfxText->SetTransparency(0.2);
         }
         else {
-            gfxObject->SetColor(Quantity_NOC_BLACK);
+            if (!gfxObject->HasColor())
+                gfxObject->SetColor(Quantity_NOC_BLACK);
         }
     }
 }
@@ -286,12 +304,12 @@ void MeasureDisplayCircleDiameter::update(const MeasureDisplayConfig& config)
 {
     const QuantityLength diameter = 2 * m_circle.Radius() * Quantity_Millimeter;
     const auto trDiameter = UnitSystem::translateLength(diameter, config.lengthUnit);
-    const auto strDiameter = BaseMeasureDisplay::text(trDiameter, config);
-    this->setText(fmt::format(
-        MeasureDisplayI18N::textIdTr("Diameter: {0}{1}"), strDiameter, trDiameter.strUnit
-    ));
+    this->setText(BaseMeasureDisplay::text(textIdTr("Diameter"), trDiameter, config));
 
-    BaseMeasureDisplay::setTextLabel(m_gfxDiameterText, fmt::format(MeasureDisplayI18N::textIdTr("Ø{0}"), strDiameter));
+    const auto strDiameter = BaseMeasureDisplay::text(trDiameter, config);
+    BaseMeasureDisplay::setTextLabel(
+        m_gfxDiameterText, fmt::format(textIdTr("Ø{0}"), strDiameter)
+    );
     BaseMeasureDisplay::adaptScale(m_gfxDiameterText, config);
 }
 
@@ -320,172 +338,92 @@ MeasureDisplayDistance::MeasureDisplayDistance(const MeasureDistance& dist)
       m_gfxPnt1(new AIS_Point(makeOccHandle<Geom_CartesianPoint>(dist.pnt1))),
       m_gfxPnt2(new AIS_Point(makeOccHandle<Geom_CartesianPoint>(dist.pnt2)))
 {
+    BaseMeasureDisplay::applyGraphicsDefaults(this);
+
+    const gp_Pnt& p1 = dist.pnt1;
+    const gp_Pnt& p2 = dist.pnt2;
+
     // A zero-length line has no direction: AIS_Line's presentation would throw a gp_Dir
     // "zero norm" error, eg when measuring an edge against a face it bounds
-    if (dist.pnt1.Distance(dist.pnt2) > Precision::Confusion()) {
-        m_gfxLength = new AIS_Line(
-            makeOccHandle<Geom_CartesianPoint>(dist.pnt1),
-            makeOccHandle<Geom_CartesianPoint>(dist.pnt2));
-        m_gfxLength->SetWidth(2.5);
-        m_gfxLength->Attributes()->LineAspect()->SetTypeOfLine(Aspect_TOL_DOT);
+    if (p1.Distance(p2) > Precision::Confusion()) {
+        auto makeGfxDist = [](const gp_Pnt& p1, const gp_Pnt& p2, const Quantity_Color& color) {
+            auto gfxDist = makeOccHandle<AIS_Line>(
+                makeOccHandle<Geom_CartesianPoint>(p1),
+                makeOccHandle<Geom_CartesianPoint>(p2)
+            );
+            gfxDist->SetWidth(2.5);
+            gfxDist->SetColor(color);
+            gfxDist->Attributes()->LineAspect()->SetTypeOfLine(Aspect_TOL_DOT);
+            return gfxDist;
+        };
+
+        const gp_Vec diffX{p2.X() - p1.X(), 0., 0. };
+        const gp_Pnt p1X = p1.Translated(diffX);
+        if (!GeomUtils::isNull(diffX))
+            m_gfxDistLines.push_back(makeGfxDist(p1, p1X, Quantity_NOC_RED1));
+
+        const gp_Vec diffY{0., p2.Y() - p1.Y(), 0. };
+        const gp_Pnt p1XY = p1X.Translated(diffY);
+        if (!GeomUtils::isNull(diffY))
+            m_gfxDistLines.push_back(makeGfxDist(p1X, p1XY, Quantity_NOC_GREEN1));
+
+        const gp_Vec diffZ{0., 0., p2.Z() - p1.Z() };
+        if (!GeomUtils::isNull(diffZ))
+            m_gfxDistLines.push_back(makeGfxDist(p1XY, p2, Quantity_NOC_BLUE1));
+
+        if (m_gfxDistLines.size() > 1)
+            m_gfxDistLines.push_back(makeGfxDist(p1, p2, Quantity_NOC_BLACK));
     }
 
-    m_gfxDistText->SetPosition(dist.pnt1.Translated(gp_Vec(dist.pnt1, dist.pnt2) / 2.));
-
-    const double dx = std::abs(dist.pnt2.X() - dist.pnt1.X());
-    const double dy = std::abs(dist.pnt2.Y() - dist.pnt1.Y());
-    const double dz = std::abs(dist.pnt2.Z() - dist.pnt1.Z());
-    const int axisCount =
-            (dx > axisComponentTolerance ? 1 : 0)
-            + (dy > axisComponentTolerance ? 1 : 0)
-            + (dz > axisComponentTolerance ? 1 : 0);
-    const gp_Pnt afterX{ dist.pnt2.X(), dist.pnt1.Y(), dist.pnt1.Z() };
-    const gp_Pnt afterXY{ dist.pnt2.X(), dist.pnt2.Y(), dist.pnt1.Z() };
-    // One non-zero axis is already the dotted line. Two axes are a right triangle in that plane;
-    // three axes are the step whose length satisfies A² = ΔX² + ΔY² + ΔZ².
-    const auto addLeg = [&](
-            double length,
-            const gp_Pnt& from,
-            const gp_Pnt& to,
-            OccHandle<AIS_Line>& line,
-            OccHandle<AIS_TextLabel>& text)
-    {
-        if (axisCount < 2 || length <= axisComponentTolerance)
-            return;
-
-        line = new AIS_Line(
-            makeOccHandle<Geom_CartesianPoint>(from),
-            makeOccHandle<Geom_CartesianPoint>(to));
-        line->SetWidth(2.5);
-        text = new AIS_TextLabel;
-        text->SetPosition(from.Translated(gp_Vec(from, to) / 2.));
-    };
-    addLeg(dx, dist.pnt1, afterX, m_gfxDeltaX, m_gfxDeltaXText);
-    addLeg(dy, afterX, afterXY, m_gfxDeltaY, m_gfxDeltaYText);
-    addLeg(dz, afterXY, dist.pnt2, m_gfxDeltaZ, m_gfxDeltaZText);
-
-    const auto addGfxObject = [&](const GraphicsObjectPtr& object) {
-        if (object)
-            m_gfxObjects.push_back(object);
-    };
-    addGfxObject(m_gfxDistText);
-    addGfxObject(m_gfxPnt1);
-    addGfxObject(m_gfxPnt2);
-    addGfxObject(m_gfxLength);
-    addGfxObject(m_gfxDeltaX);
-    addGfxObject(m_gfxDeltaXText);
-    addGfxObject(m_gfxDeltaY);
-    addGfxObject(m_gfxDeltaYText);
-    addGfxObject(m_gfxDeltaZ);
-    addGfxObject(m_gfxDeltaZText);
-
     BaseMeasureDisplay::applyGraphicsDefaults(this);
-    const auto colorLeg = [](const OccHandle<AIS_Line>& line, const Quantity_Color& color) {
-        if (!line)
-            return;
-
-        line->SetColor(color);
-        line->SetWidth(2.5);
-        line->Attributes()->LineAspect()->SetTypeOfLine(Aspect_TOL_SOLID);
-    };
-    colorLeg(m_gfxDeltaX, axisColorX());
-    colorLeg(m_gfxDeltaY, axisColorY());
-    colorLeg(m_gfxDeltaZ, axisColorZ());
+    m_gfxDistText->SetPosition(p1.Translated(gp_Vec{p1, p2} / 2.));
 }
 
 void MeasureDisplayDistance::update(const MeasureDisplayConfig& config)
 {
-    const auto trLength = UnitSystem::translateLength(m_dist.value, config.lengthUnit);
-    const auto strLength = BaseMeasureDisplay::text(trLength, config);
-    auto fnStrDistanceType = [](MeasureDistance::Type distType) -> std::string_view {
-        switch(distType) {
-        case MeasureDistance::Type::Mininmum:
-            return "Min Distance";
-        case MeasureDistance::Type::CenterToCenter:
-            return "Distance";
-        default:
-            return "Distance";
-        }
-    };
-
-    const auto componentText = [&](double deltaMm) -> std::string {
-        if (std::abs(deltaMm) <= axisComponentTolerance)
-            return {};
-
-        const auto tr = UnitSystem::translateLength(std::abs(deltaMm) * Quantity_Millimeter, config.lengthUnit);
-        const std::string str = BaseMeasureDisplay::text(tr, config);
-        if (str == "0")
-            return {};
-
-        return str;
-    };
-    const auto setComponentLabel = [&](
-            const OccHandle<AIS_TextLabel>& label, std::string_view prefix, double deltaMm)
-    {
-        if (!label)
-            return;
-
-        const std::string str = componentText(deltaMm);
-        if (str.empty()) {
-            label->SetText(TCollection_ExtendedString());
-            return;
-        }
-
-        BaseMeasureDisplay::setTextLabel(label, fmt::format("{} {}", prefix, str));
-        BaseMeasureDisplay::adaptScale(label, config);
-    };
-
+    const auto trDist = UnitSystem::translateLength(m_dist.value, config.lengthUnit);
+    const auto textDist = BaseMeasureDisplay::text(trDist, config);
     if (this->sumCount() > 1) {
-        this->setText(fmt::format(
-            MeasureDisplayI18N::textIdTr("{0}: {1}{2}"), this->sumTextOr({}), strLength, trLength.strUnit
-        ));
+        this->setText(BaseMeasureDisplay::text(this->sumTextOr({}), trDist, config));
     }
     else {
-        std::string axisLines;
-        const auto appendAxis = [&](const char* coloredName, double deltaMm) {
-            const std::string str = componentText(deltaMm);
-            if (str.empty())
-                return;
-
-            const auto tr = UnitSystem::translateLength(
-                        std::abs(deltaMm) * Quantity_Millimeter, config.lengthUnit);
-            axisLines += fmt::format(
-                        MeasureDisplayI18N::textIdTr("<br>{0}: {1}{2}"), coloredName, str, tr.strUnit);
-        };
-        appendAxis(axisLabelX, m_dist.pnt2.X() - m_dist.pnt1.X());
-        appendAxis(axisLabelY, m_dist.pnt2.Y() - m_dist.pnt1.Y());
-        appendAxis(axisLabelZ, m_dist.pnt2.Z() - m_dist.pnt1.Z());
-
-        std::string unitAndAxes = trLength.strUnit;
-        unitAndAxes += axisLines;
         this->setText(fmt::format(
-            MeasureDisplayI18N::textIdTr("{0}: {1}{2}<br>Point1: {3}<br>Point2: {4}"),
-            fnStrDistanceType(m_dist.type),
-            strLength,
-            unitAndAxes,
+            textIdTr(
+                "{0}"
+                "<table>"
+                "<tr><td>Delta:</td> <td>{1}</td></tr>"
+                "<tr><td>Point1:</td> <td>{2}</td></tr>"
+                "<tr><td>Point2:</td> <td>{3}</td></tr>"
+                "</table>"
+            ),
+            BaseMeasureDisplay::text(textIdTr("Distance"), trDist, config),
+            BaseMeasureDisplay::text(gp_Vec{m_dist.pnt1, m_dist.pnt2}.XYZ(), config),
             BaseMeasureDisplay::text(m_dist.pnt1, config),
             BaseMeasureDisplay::text(m_dist.pnt2, config)
         ));
     }
 
-    BaseMeasureDisplay::setTextLabel(m_gfxDistText, strLength);
+    BaseMeasureDisplay::setTextLabel(m_gfxDistText, textDist);
     BaseMeasureDisplay::adaptScale(m_gfxDistText, config);
-    setComponentLabel(m_gfxDeltaXText, "X", m_dist.pnt2.X() - m_dist.pnt1.X());
-    setComponentLabel(m_gfxDeltaYText, "Y", m_dist.pnt2.Y() - m_dist.pnt1.Y());
-    setComponentLabel(m_gfxDeltaZText, "Z", m_dist.pnt2.Z() - m_dist.pnt1.Z());
 }
 
 int MeasureDisplayDistance::graphicsObjectsCount() const
 {
-    return static_cast<int>(m_gfxObjects.size());
+    return 3 + static_cast<int>(m_gfxDistLines.size());
 }
 
 GraphicsObjectPtr MeasureDisplayDistance::graphicsObjectAt(int i) const
 {
-    if (i < 0 || i >= static_cast<int>(m_gfxObjects.size()))
-        return {};
+    switch (i) {
+    case 0: return m_gfxDistText;
+    case 1: return m_gfxPnt1;
+    case 2: return m_gfxPnt2;
+    }
 
-    return m_gfxObjects[static_cast<size_t>(i)];
+    if (i > 2 && (i - 3 < m_gfxDistLines.size()))
+        return m_gfxDistLines.at(i - 3);
+
+    return {};
 }
 
 void MeasureDisplayDistance::sumAdd(const IMeasureDisplay& other)
@@ -787,15 +725,10 @@ MeasureDisplayAngle::MeasureDisplayAngle(MeasureAngle angle)
 
 void MeasureDisplayAngle::update(const MeasureDisplayConfig& config)
 {
+    const auto strLabel = BaseMeasureDisplay::sumTextOr(textIdTr("Angle"));
     const auto trAngle = UnitSystem::translateAngle(m_angle.value, config.angleUnit);
-    const auto strAngle = BaseMeasureDisplay::text(trAngle, config);
-    this->setText(fmt::format(
-        MeasureDisplayI18N::textIdTr("{0}: {1}{2}"),
-        BaseMeasureDisplay::sumTextOr(MeasureDisplayI18N::textIdTr("Angle")),
-        strAngle,
-        trAngle.strUnit
-    ));
-    BaseMeasureDisplay::setTextLabel(m_gfxAngleText, strAngle);
+    this->setText(BaseMeasureDisplay::text(strLabel, trAngle, config));
+    BaseMeasureDisplay::setTextLabel(m_gfxAngleText, BaseMeasureDisplay::text(trAngle, config));
     BaseMeasureDisplay::adaptScale(m_gfxAngleText, config);
 }
 
@@ -837,15 +770,10 @@ MeasureDisplayLength::MeasureDisplayLength(const MeasureLength& length)
 
 void MeasureDisplayLength::update(const MeasureDisplayConfig& config)
 {
+    const auto strLabel = BaseMeasureDisplay::sumTextOr(textIdTr("Length"));
     const auto trLength = UnitSystem::translateLength(m_length.value, config.lengthUnit);
-    const auto strLength = BaseMeasureDisplay::text(trLength, config);
-    this->setText(fmt::format(
-        MeasureDisplayI18N::textIdTr("{0}: {1}{2}"),
-        BaseMeasureDisplay::sumTextOr(MeasureDisplayI18N::textIdTr("Length")),
-        strLength,
-        trLength.strUnit
-    ));
-    BaseMeasureDisplay::setTextLabel(m_gfxLenText, strLength);
+    this->setText(BaseMeasureDisplay::text(strLabel, trLength, config));
+    BaseMeasureDisplay::setTextLabel(m_gfxLenText, BaseMeasureDisplay::text(trLength, config));
     BaseMeasureDisplay::adaptScale(m_gfxLenText, config);
 }
 
@@ -874,15 +802,10 @@ MeasureDisplayArea::MeasureDisplayArea(const MeasureArea& area)
 
 void MeasureDisplayArea::update(const MeasureDisplayConfig& config)
 {
+    const auto strLabel = BaseMeasureDisplay::sumTextOr(textIdTr("Area"));
     const auto trArea = UnitSystem::translateArea(m_area.value, config.areaUnit);
-    const auto strArea = BaseMeasureDisplay::text(trArea, config);
-    this->setText(fmt::format(
-        MeasureDisplayI18N::textIdTr("{0}: {1}{2}"),
-        BaseMeasureDisplay::sumTextOr(MeasureDisplayI18N::textIdTr("Area")),
-        strArea,
-        trArea.strUnit
-    ));
-    BaseMeasureDisplay::setTextLabel(m_gfxAreaText, strArea);
+    this->setText(BaseMeasureDisplay::text(strLabel, trArea, config));
+    BaseMeasureDisplay::setTextLabel(m_gfxAreaText, BaseMeasureDisplay::text(trArea, config));
     BaseMeasureDisplay::adaptScale(m_gfxAreaText, config);
 }
 
@@ -933,20 +856,29 @@ void MeasureDisplayBoundingBox::update(const MeasureDisplayConfig& config)
     const auto trYLength = UnitSystem::translateLength(m_bnd.yLength, config.lengthUnit);
     const auto trZLength = UnitSystem::translateLength(m_bnd.zLength, config.lengthUnit);
     const auto trVolume = UnitSystem::translateVolume(m_bnd.volume, config.volumeUnit);
+    const auto strSizeValue = fmt::format(
+        textIdTr(
+            "<font color=\"{0}\"><tt>{1} </tt></font>×"
+            "<font color=\"{2}\"><tt> {3} </tt></font>×"
+            "<font color=\"{4}\"><tt> {5} </tt></font>"
+        ),
+        strRedColor,   BaseMeasureDisplay::text(trXLength, config),
+        strGreenColor, BaseMeasureDisplay::text(trYLength, config),
+        strBlueColor,  BaseMeasureDisplay::text(trZLength, config)
+    );
     this->setText(fmt::format(
-        MeasureDisplayI18N::textIdTr(
-            "Min point: {0}<br>Max point: {1}<br>"
-            "Size: {2} x {3} x {4}{5}<br>"
-            "Volume: {6}{7}"
+        textIdTr(
+            "<table>"
+            "<tr> <td>Min point:</td> <td><tt>{0}</tt></td>     </tr>"
+            "<tr> <td>Max point:</td> <td><tt>{1}</tt></td>     </tr>"
+            "<tr> <td>Size:</td>      <td>{2}{3}</td>           </tr>"
+            "<tr> <td>Volume:</td>    <td><tt>{4} </tt>{5}</td> </tr>"
+            "</table>"
         ),
         BaseMeasureDisplay::text(m_bnd.cornerMin, config),
         BaseMeasureDisplay::text(m_bnd.cornerMax, config),
-        BaseMeasureDisplay::text(trXLength, config),
-        BaseMeasureDisplay::text(trYLength, config),
-        BaseMeasureDisplay::text(trZLength, config),
-        trXLength.strUnit,
-        BaseMeasureDisplay::text(trVolume, config),
-        trVolume.strUnit
+        strSizeValue, trXLength.strUnit,
+        BaseMeasureDisplay::text(trVolume, config), trVolume.strUnit
     ));
 
     BaseMeasureDisplay::setTextLabel(m_gfxXLengthText, BaseMeasureDisplay::text(trXLength, config));

@@ -85,7 +85,15 @@ Application::~Application()
 
 int Application::documentCount() const
 {
+#if OCC_VERSION_HEX >= 0x070500
     return this->NbDocuments();
+#else
+    int count = 0;
+    for (DocumentIterator it(this); it.hasNext(); it.next())
+        ++count;
+
+    return count;
+#endif
 }
 
 DocumentPtr Application::newDocument(Document::Format docFormat)
@@ -157,7 +165,7 @@ int Application::findIndexOfDocument(const DocumentPtr& doc) const
 
 void Application::closeDocument(const DocumentPtr& doc)
 {
-    if (!doc)
+    if (this->findIndexOfDocument(doc) < 0)
         return;
 
     XCAFApp_Application::Close(doc);
@@ -317,7 +325,9 @@ Application::DocumentIterator::DocumentIterator([[maybe_unused]] const Applicati
 
 bool Application::DocumentIterator::skipForeignDocuments()
 {
-#if OCC_VERSION_HEX < 0x070500
+#if OCC_VERSION_HEX >= 0x070500
+    return this->MoreDocument();
+#else
     while (this->MoreDocument()) {
         const DocumentPtr doc = this->current();
         if (!doc.IsNull() && doc->IsOpened() && doc->Application().get() == m_app)
@@ -327,8 +337,6 @@ bool Application::DocumentIterator::skipForeignDocuments()
     }
 
     return false;
-#else
-    return this->MoreDocument();
 #endif
 }
 

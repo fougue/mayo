@@ -7,6 +7,8 @@
 
 #include "measure_tool.h"
 #include "../base/string_conv.h"
+#include "../base/unit_system.h"
+#include "../base/text_id.h"
 #include "../graphics/graphics_object_ptr.h"
 
 #include <AIS_Circle.hxx>
@@ -69,6 +71,7 @@ public:
 
 // Base class for IMeasureDisplay implementations
 class BaseMeasureDisplay : public IMeasureDisplay {
+    MAYO_DECLARE_TEXT_ID_FUNCTIONS(Mayo::BaseMeasureDisplay)
 public:
     std::string text() const override { return m_text; }
 
@@ -87,6 +90,15 @@ protected:
     int sumCount() const { return m_sumCount; }
     std::string_view sumTextOr(std::string_view singleItemText) const;
 
+    // Create formatted text for labelled quantity
+    //   `strLabel`: short descriptive name of the quantity
+    //   `trQty`: quantity value + unit name
+    //   `config`: text options to be considered
+    static std::string text(
+        std::string_view strLabel,
+        const UnitSystem::TranslateResult& trQty,
+        const MeasureDisplayConfig& config
+    );
     static std::string text(const gp_Pnt& pnt, const MeasureDisplayConfig& config);
     static std::string text(double value, const MeasureDisplayConfig& config);
     static std::string graphicsText(const gp_Pnt& pnt, const MeasureDisplayConfig& config);
@@ -178,19 +190,10 @@ public:
 
 private:
     MeasureDistance m_dist;
-    std::vector<GraphicsObjectPtr> m_gfxObjects;
-    OccHandle<AIS_Line> m_gfxLength;
+    std::vector<OccHandle<AIS_Line>> m_gfxDistLines;
     OccHandle<AIS_TextLabel> m_gfxDistText{new AIS_TextLabel};
     OccHandle<AIS_Point> m_gfxPnt1;
     OccHandle<AIS_Point> m_gfxPnt2;
-    // Axis steps of the straight distance. Drawn only when two or more of ΔX, ΔY, ΔZ
-    // are non-zero, so A² = ΔX² + ΔY² + ΔZ² is visible as a right triangle (or a 3D step).
-    OccHandle<AIS_Line> m_gfxDeltaX;
-    OccHandle<AIS_Line> m_gfxDeltaY;
-    OccHandle<AIS_Line> m_gfxDeltaZ;
-    OccHandle<AIS_TextLabel> m_gfxDeltaXText;
-    OccHandle<AIS_TextLabel> m_gfxDeltaYText;
-    OccHandle<AIS_TextLabel> m_gfxDeltaZText;
 };
 
 // --

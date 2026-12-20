@@ -276,11 +276,12 @@ void TestMeasure::DistanceDisplay_AxisComponents_test()
     MeasureDisplayDistance displayPlanar(planar);
     displayPlanar.update(config);
     const QString textPlanar = QString::fromStdString(displayPlanar.text());
-    QVERIFY(textPlanar.contains("Distance: 5mm"));
-    QVERIFY(textPlanar.contains("#FF5500\">X</font>: 3mm"));
-    QVERIFY(textPlanar.contains("#55FF00\">Y</font>: 4mm"));
-    QVERIFY(!textPlanar.contains("#0077FF\">Z</font>:"));
-    QCOMPARE(displayPlanar.graphicsObjectsCount(), 8);
+    QVERIFY(textPlanar.contains("Distance: <tt>5</tt> mm"));
+    QVERIFY(textPlanar.contains("Delta:"));
+    QVERIFY(textPlanar.contains("<tt> 3 </tt>"));
+    QVERIFY(textPlanar.contains("<tt>4 </tt>"));
+    QVERIFY(textPlanar.contains("<tt>0 </tt>"));
+    QCOMPARE(displayPlanar.graphicsObjectsCount(), 6);
 
     MeasureDistance spatial;
     spatial.type = MeasureDistance::Type::CenterToCenter;
@@ -290,11 +291,11 @@ void TestMeasure::DistanceDisplay_AxisComponents_test()
     MeasureDisplayDistance displaySpatial(spatial);
     displaySpatial.update(config);
     const QString textSpatial = QString::fromStdString(displaySpatial.text());
-    QVERIFY(textSpatial.contains("Distance: 3mm"));
-    QVERIFY(textSpatial.contains("#FF5500\">X</font>: 1mm"));
-    QVERIFY(textSpatial.contains("#55FF00\">Y</font>: 2mm"));
-    QVERIFY(textSpatial.contains("#0077FF\">Z</font>: 2mm"));
-    QCOMPARE(displaySpatial.graphicsObjectsCount(), 10);
+    QVERIFY(textSpatial.contains("Distance: <tt>3</tt> mm"));
+    QVERIFY(textSpatial.contains("Delta:"));
+    QVERIFY(textSpatial.contains("<tt> 1 </tt>"));
+    QVERIFY(textSpatial.contains("<tt>2 </tt>"));
+    QCOMPARE(displaySpatial.graphicsObjectsCount(), 7);
 
     MeasureDistance alongX;
     alongX.type = MeasureDistance::Type::Mininmum;
@@ -304,10 +305,9 @@ void TestMeasure::DistanceDisplay_AxisComponents_test()
     MeasureDisplayDistance displayAlongX(alongX);
     displayAlongX.update(config);
     const QString textAlongX = QString::fromStdString(displayAlongX.text());
-    QVERIFY(textAlongX.contains("Min Distance: 5mm"));
-    QVERIFY(textAlongX.contains("#FF5500\">X</font>: 5mm"));
-    QVERIFY(!textAlongX.contains("#55FF00\">Y</font>:"));
-    QVERIFY(!textAlongX.contains("#0077FF\">Z</font>:"));
+    QVERIFY(textAlongX.contains("Distance: <tt>5</tt> mm"));
+    QVERIFY(textAlongX.contains("Delta:"));
+    QVERIFY(textAlongX.contains("<tt> 5 </tt>"));
     QCOMPARE(displayAlongX.graphicsObjectsCount(), 4);
 }
 

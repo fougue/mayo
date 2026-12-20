@@ -96,7 +96,7 @@ constexpr QuantityLength Quantity_Furlong(201168);
 constexpr QuantityLength Quantity_Mile(1609344);
 constexpr QuantityLength Quantity_League(4828032);
 
-constexpr QuantityArea Quantity_SquareInch(654.16);
+constexpr QuantityArea Quantity_SquareInch(645.16);
 constexpr QuantityArea Quantity_SquareFoot(92903.04);
 constexpr QuantityArea Quantity_SquareYard(836127.36);
 constexpr QuantityArea Quantity_SquareMile(Quantity_Mile.value() * Quantity_Mile.value());
@@ -122,7 +122,7 @@ constexpr QuantityDensity Quantity_GramPerCubicMeter(0.001);
 constexpr QuantityDensity Quantity_KilogramPerCubicMeter(1.);
 
 constexpr QuantityMass Quantity_Pound(0.45359237);
-constexpr QuantityMass Quantity_Ounce(0.0283495231);
+constexpr QuantityMass Quantity_Ounce(0.02834952315);
 constexpr QuantityMass Quantity_Stone(6.35029318);
 constexpr QuantityMass Quantity_Hundredweights(50.80234544);
 
