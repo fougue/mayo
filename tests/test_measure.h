@@ -39,6 +39,7 @@ private slots:
     void BRepBoundingBox_NullShape_test();
 
     void DistanceDisplay_AxisComponents_test();
+    void PathDisplay_SegmentAndFromStart_test();
 };
 
 } // namespace Mayo

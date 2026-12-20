@@ -34,6 +34,7 @@ signals:
 
 private:
     void onMeasureTypeChanged(int id);
+    void eraseAllMeasureDisplays();
     void onMeasureUnitsChanged();
 
     static MeasureType toMeasureType(int comboBoxId);
@@ -46,7 +47,14 @@ private:
     MeasureDisplayConfig currentMeasureDisplayConfig() const;
 
     void onGraphicsSelectionChanged();
+    void updatePathMeasure();
+    void rebuildPathDisplay();
+    void undoPathPoint();
+    void redoPathPoint();
     void onDocumentEntityAdded(TreeNodeId entityNodeId);
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
     void updateMessagePanel();
 
@@ -66,6 +74,11 @@ private:
     class Ui_WidgetMeasure* m_ui = nullptr;
     GuiDocument* m_guiDoc = nullptr;
     std::vector<GraphicsOwnerPtr> m_vecSelectedOwner;
+    // Points of the path measure, in click order. A point is the 3D pick on the shape,
+    // so several points can lie on the same face or edge.
+    std::vector<gp_Pnt> m_pathPoints;
+    // Points removed by undo, in the order they can be restored.
+    std::vector<gp_Pnt> m_pathRedo;
     std::vector<IMeasureDisplayPtr> m_vecMeasureDisplay;
     std::vector<GraphicsOwner_MeasureDisplay> m_vecLinkGfxOwnerMeasure;
     IMeasureTool* m_tool = nullptr;

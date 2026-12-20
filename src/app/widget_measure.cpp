@@ -13,8 +13,14 @@
 #include "../measure/measure_tool_brep.h"
 #include "../qtcommon/qstring_conv.h"
 
+#include <StdSelect_BRepOwner.hxx>
+
+#include <QtCore/QEvent>
 #include <QtCore/QtDebug>
 #include <QtGui/QFontDatabase>
+#include <QtGui/QKeyEvent>
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QLineEdit>
 
 namespace Mayo {
 
@@ -93,10 +99,13 @@ WidgetMeasure::WidgetMeasure(GuiDocument* guiDoc, QWidget* parent)
 
     this->onMeasureTypeChanged(m_ui->combo_MeasureType->currentIndex());
     this->updateMessagePanel();
+    // The 3D view keeps focus while measuring, so path undo has to see keys application-wide.
+    qApp->installEventFilter(this);
 }
 
 WidgetMeasure::~WidgetMeasure()
 {
+    qApp->removeEventFilter(this);
     m_connGraphicsSelectionChanged.disconnect();
     m_connDocumentEntityAdded.disconnect();
     delete m_ui;
@@ -139,11 +148,12 @@ MeasureType WidgetMeasure::toMeasureType(int comboBoxId)
     case 1: return MeasureType::CircleCenter;
     case 2: return MeasureType::CircleDiameter;
     case 3: return MeasureType::MinDistance;
-    case 4: return MeasureType::CenterDistance;
-    case 5: return MeasureType::Angle;
-    case 6: return MeasureType::Length;
-    case 7: return MeasureType::Area;
-    case 8: return MeasureType::BoundingBox;
+    case 4: return MeasureType::Path;
+    case 5: return MeasureType::CenterDistance;
+    case 6: return MeasureType::Angle;
+    case 7: return MeasureType::Length;
+    case 8: return MeasureType::Area;
+    case 9: return MeasureType::BoundingBox;
     }
     return MeasureType::None;
 }
@@ -200,6 +210,10 @@ VolumeUnit WidgetMeasure::toMeasureVolumeUnit(int comboBoxId)
 
 void WidgetMeasure::onMeasureTypeChanged(int id)
 {
+    m_pathPoints.clear();
+    m_pathRedo.clear();
+    this->eraseAllMeasureDisplays();
+
     // Update widgets visibility
     const MeasureType measureType = WidgetMeasure::toMeasureType(id);
     const bool measureIsLengthBased = measureType != MeasureType::Angle;
@@ -239,6 +253,18 @@ void WidgetMeasure::onMeasureTypeChanged(int id)
         }
     });
     gfxScene->redraw();
+}
+
+void WidgetMeasure::eraseAllMeasureDisplays()
+{
+    auto gfxScene = m_guiDoc->graphicsScene();
+    for (const IMeasureDisplayPtr& measure : m_vecMeasureDisplay) {
+        foreachGraphicsObject(measure, [=](const GraphicsObjectPtr& gfxObject) {
+            gfxScene->eraseObject(gfxObject);
+        });
+    }
+    m_vecMeasureDisplay.clear();
+    m_vecLinkGfxOwnerMeasure.clear();
 }
 
 void WidgetMeasure::onMeasureUnitsChanged()
@@ -301,6 +327,12 @@ void WidgetMeasure::onGraphicsSelectionChanged()
         }
 
         m_vecSelectedOwner = std::move(vecSelected);
+    }
+
+    if (this->currentMeasureType() == MeasureType::Path) {
+        m_errorMessage.clear();
+        this->updatePathMeasure();
+        return;
     }
 
     // Erase objects associated to deselected graphics
@@ -379,6 +411,123 @@ void WidgetMeasure::onGraphicsSelectionChanged()
     this->updateMessagePanel();
 }
 
+void WidgetMeasure::updatePathMeasure()
+{
+    auto gfxScene = m_guiDoc->graphicsScene();
+    // A click on empty space clears the selection and the path. A click on a shape
+    // appends the 3D point under the cursor, including a later click on the same
+    // face or edge. The point is the pick, not the vertex position.
+    if (m_vecSelectedOwner.empty()) {
+        m_pathPoints.clear();
+        m_pathRedo.clear();
+    }
+    else {
+        const auto& selector = gfxScene->mainSelector();
+        if (!selector.IsNull() && selector->NbPicked() >= 1) {
+            auto brepOwner = OccHandle<StdSelect_BRepOwner>::DownCast(selector->Picked(1));
+            if (!brepOwner.IsNull() && !brepOwner->Shape().IsNull()) {
+                m_pathPoints.push_back(selector->PickedPoint(1));
+                m_pathRedo.clear();
+            }
+        }
+    }
+
+    this->rebuildPathDisplay();
+}
+
+void WidgetMeasure::rebuildPathDisplay()
+{
+    auto gfxScene = m_guiDoc->graphicsScene();
+    this->eraseAllMeasureDisplays();
+
+    if (m_pathPoints.empty()) {
+        gfxScene->redraw();
+        this->updateMessagePanel();
+        return;
+    }
+
+    MeasurePath path;
+    path.points = m_pathPoints;
+    const MeasureValue value = path;
+    auto display = BaseMeasureDisplay::createFrom(MeasureType::Path, value);
+    if (display) {
+        const MeasureDisplayConfig config = this->currentMeasureDisplayConfig();
+        display->update(config);
+        display->adaptGraphics(gfxScene->v3dViewer()->Driver());
+        foreachGraphicsObject(display, [=](const GraphicsObjectPtr& gfxObject) {
+            gfxScene->addObject(gfxObject, GraphicsScene::AddObjectDisableSelectionMode);
+        });
+        m_vecMeasureDisplay.push_back(std::move(display));
+    }
+
+    gfxScene->redraw();
+    this->updateMessagePanel();
+}
+
+void WidgetMeasure::undoPathPoint()
+{
+    if (m_pathPoints.empty())
+        return;
+
+    m_pathRedo.push_back(m_pathPoints.back());
+    m_pathPoints.pop_back();
+    this->rebuildPathDisplay();
+}
+
+void WidgetMeasure::redoPathPoint()
+{
+    if (m_pathRedo.empty())
+        return;
+
+    m_pathPoints.push_back(m_pathRedo.back());
+    m_pathRedo.pop_back();
+    this->rebuildPathDisplay();
+}
+
+bool WidgetMeasure::eventFilter(QObject* watched, QEvent* event)
+{
+    const bool shortcutOverride = event->type() == QEvent::ShortcutOverride;
+    if ((!shortcutOverride && event->type() != QEvent::KeyPress) || !this->isVisible())
+        return QWidget::eventFilter(watched, event);
+
+    if (this->currentMeasureType() != MeasureType::Path)
+        return QWidget::eventFilter(watched, event);
+
+    const auto* keyEvent = static_cast<const QKeyEvent*>(event);
+    const Qt::KeyboardModifiers mods = keyEvent->modifiers()
+            & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (keyEvent->key() != Qt::Key_Z
+            || !(mods & Qt::ControlModifier)
+            || (mods & (Qt::AltModifier | Qt::MetaModifier)))
+        return QWidget::eventFilter(watched, event);
+
+    // Leave text editing undo alone.
+    QWidget* focus = QApplication::focusWidget();
+    if (qobject_cast<QLineEdit*>(focus))
+        return QWidget::eventFilter(watched, event);
+
+    if (focus && focus->window() != this->window())
+        return QWidget::eventFilter(watched, event);
+
+    const bool redo = mods & Qt::ShiftModifier;
+    if (redo ? m_pathRedo.empty() : m_pathPoints.empty())
+        return QWidget::eventFilter(watched, event);
+
+    // Accepting the override keeps Ctrl+Z from the visibility-undo action, so the
+    // following key press can undo or redo the path point.
+    if (shortcutOverride) {
+        event->accept();
+        return true;
+    }
+
+    if (redo)
+        this->redoPathPoint();
+    else
+        this->undoPathPoint();
+
+    return true;
+}
+
 void WidgetMeasure::onDocumentEntityAdded(TreeNodeId entityNodeId)
 {
     if (!m_tool)
@@ -404,7 +553,10 @@ void WidgetMeasure::updateMessagePanel()
     }
 
     // Error message takes precedence
-    if (!m_errorMessage.isEmpty() || m_vecMeasureDisplay.empty()) {
+    // A single path point is marked in the view, but the figures start at the second point.
+    const bool pathWaitingForSecondPoint =
+            this->currentMeasureType() == MeasureType::Path && m_pathPoints.size() < 2;
+    if (!m_errorMessage.isEmpty() || m_vecMeasureDisplay.empty() || pathWaitingForSecondPoint) {
         auto labelMessage = new QLabel(m_ui->widget_Message);
         labelMessage->setContentsMargins(m_ui->layout_Main->contentsMargins());
         m_ui->layout_Message->addWidget(labelMessage);

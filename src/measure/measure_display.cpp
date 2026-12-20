@@ -69,6 +69,8 @@ std::unique_ptr<IMeasureDisplay> BaseMeasureDisplay::createFrom(MeasureType type
     case MeasureType::MinDistance:
     case MeasureType::CenterDistance:
         return std::make_unique<MeasureDisplayDistance>(std::get<MeasureDistance>(value));
+    case MeasureType::Path:
+        return std::make_unique<MeasureDisplayPath>(std::get<MeasurePath>(value));
     case MeasureType::Length:
         return std::make_unique<MeasureDisplayLength>(std::get<MeasureLength>(value));
     case MeasureType::Angle:
@@ -491,6 +493,262 @@ void MeasureDisplayDistance::sumAdd(const IMeasureDisplay& other)
     const auto& otherDist = dynamic_cast<const MeasureDisplayDistance&>(other);
     m_dist.value += otherDist.m_dist.value;
     BaseMeasureDisplay::sumAdd(other);
+}
+
+// --
+// -- Path
+// --
+
+MeasureDisplayPath::MeasureDisplayPath(const MeasurePath& path)
+    : m_path(path)
+{
+    const std::vector<gp_Pnt>& points = m_path.points;
+    if (points.empty())
+        return;
+
+    for (const gp_Pnt& pnt : points) {
+        m_gfxObjects.push_back(new AIS_Point(makeOccHandle<Geom_CartesianPoint>(pnt)));
+    }
+
+    // The first click only marks that point. Segment lines and labels start at the second.
+    if (points.size() < 2) {
+        BaseMeasureDisplay::applyGraphicsDefaults(this);
+        return;
+    }
+
+    for (size_t i = 1; i < points.size(); ++i) {
+        const gp_Pnt& from = points[i - 1];
+        const gp_Pnt& to = points[i];
+        if (from.Distance(to) <= Precision::Confusion())
+            continue;
+
+        auto line = OccHandle<AIS_Line>(new AIS_Line(
+            makeOccHandle<Geom_CartesianPoint>(from),
+            makeOccHandle<Geom_CartesianPoint>(to)));
+        line->SetWidth(2.5);
+        line->Attributes()->LineAspect()->SetTypeOfLine(Aspect_TOL_DOT);
+        m_gfxObjects.push_back(line);
+    }
+
+    const gp_Pnt& prev = points[points.size() - 2];
+    const gp_Pnt& curr = points.back();
+    m_gfxSegmentText->SetPosition(prev.Translated(gp_Vec(prev, curr) / 2.));
+    m_gfxObjects.push_back(m_gfxSegmentText);
+
+    const auto addLegs = [&](
+            const gp_Pnt& from,
+            const gp_Pnt& to,
+            OccHandle<AIS_Line>& lineX,
+            OccHandle<AIS_Line>& lineY,
+            OccHandle<AIS_Line>& lineZ,
+            OccHandle<AIS_TextLabel>& textX,
+            OccHandle<AIS_TextLabel>& textY,
+            OccHandle<AIS_TextLabel>& textZ)
+    {
+        const double dx = std::abs(to.X() - from.X());
+        const double dy = std::abs(to.Y() - from.Y());
+        const double dz = std::abs(to.Z() - from.Z());
+        const int axisCount =
+                (dx > axisComponentTolerance ? 1 : 0)
+                + (dy > axisComponentTolerance ? 1 : 0)
+                + (dz > axisComponentTolerance ? 1 : 0);
+        const gp_Pnt afterX{ to.X(), from.Y(), from.Z() };
+        const gp_Pnt afterXY{ to.X(), to.Y(), from.Z() };
+        const auto addLeg = [&](
+                double length,
+                const gp_Pnt& legFrom,
+                const gp_Pnt& legTo,
+                OccHandle<AIS_Line>& line,
+                OccHandle<AIS_TextLabel>& text)
+        {
+            if (axisCount < 2 || length <= axisComponentTolerance)
+                return;
+
+            line = new AIS_Line(
+                makeOccHandle<Geom_CartesianPoint>(legFrom),
+                makeOccHandle<Geom_CartesianPoint>(legTo));
+            line->SetWidth(2.5);
+            text = new AIS_TextLabel;
+            text->SetPosition(legFrom.Translated(gp_Vec(legFrom, legTo) / 2.));
+        };
+        addLeg(dx, from, afterX, lineX, textX);
+        addLeg(dy, afterX, afterXY, lineY, textY);
+        addLeg(dz, afterXY, to, lineZ, textZ);
+    };
+    addLegs(
+        prev, curr,
+        m_gfxSegmentX, m_gfxSegmentY, m_gfxSegmentZ,
+        m_gfxSegmentXText, m_gfxSegmentYText, m_gfxSegmentZText);
+
+    // One segment's axis steps are the from-start steps. A longer path draws the
+    // coordinate deltas from the first point separately; its total label is the
+    // path length, so there is no straight line from the start to the current point.
+    if (points.size() >= 3) {
+        m_gfxPathText = new AIS_TextLabel;
+        m_gfxPathText->SetPosition(curr);
+        m_gfxObjects.push_back(m_gfxPathText);
+        addLegs(
+            points.front(), curr,
+            m_gfxFromStartX, m_gfxFromStartY, m_gfxFromStartZ,
+            m_gfxFromStartXText, m_gfxFromStartYText, m_gfxFromStartZText);
+    }
+
+    const auto addGfxObject = [&](const GraphicsObjectPtr& object) {
+        if (object)
+            m_gfxObjects.push_back(object);
+    };
+    addGfxObject(m_gfxSegmentX);
+    addGfxObject(m_gfxSegmentXText);
+    addGfxObject(m_gfxSegmentY);
+    addGfxObject(m_gfxSegmentYText);
+    addGfxObject(m_gfxSegmentZ);
+    addGfxObject(m_gfxSegmentZText);
+    addGfxObject(m_gfxFromStartX);
+    addGfxObject(m_gfxFromStartXText);
+    addGfxObject(m_gfxFromStartY);
+    addGfxObject(m_gfxFromStartYText);
+    addGfxObject(m_gfxFromStartZ);
+    addGfxObject(m_gfxFromStartZText);
+
+    BaseMeasureDisplay::applyGraphicsDefaults(this);
+    const auto colorLeg = [](const OccHandle<AIS_Line>& line, const Quantity_Color& color) {
+        if (!line)
+            return;
+
+        line->SetColor(color);
+        line->SetWidth(2.5);
+        line->Attributes()->LineAspect()->SetTypeOfLine(Aspect_TOL_SOLID);
+    };
+    colorLeg(m_gfxSegmentX, axisColorX());
+    colorLeg(m_gfxSegmentY, axisColorY());
+    colorLeg(m_gfxSegmentZ, axisColorZ());
+    colorLeg(m_gfxFromStartX, axisColorX());
+    colorLeg(m_gfxFromStartY, axisColorY());
+    colorLeg(m_gfxFromStartZ, axisColorZ());
+}
+
+void MeasureDisplayPath::update(const MeasureDisplayConfig& config)
+{
+    const std::vector<gp_Pnt>& points = m_path.points;
+    if (points.size() < 2)
+        return;
+
+    const gp_Pnt& start = points.front();
+    const gp_Pnt& prev = points[points.size() - 2];
+    const gp_Pnt& curr = points.back();
+
+    QuantityLength pathLength(0.);
+    for (size_t i = 1; i < points.size(); ++i)
+        pathLength += points[i - 1].Distance(points[i]) * Quantity_Millimeter;
+
+    const QuantityLength segmentLength = prev.Distance(curr) * Quantity_Millimeter;
+
+    const auto componentText = [&](double deltaMm) -> std::string {
+        if (std::abs(deltaMm) <= axisComponentTolerance)
+            return {};
+
+        const auto tr = UnitSystem::translateLength(std::abs(deltaMm) * Quantity_Millimeter, config.lengthUnit);
+        const std::string str = BaseMeasureDisplay::text(tr, config);
+        if (str == "0")
+            return {};
+
+        return str;
+    };
+    const auto setComponentLabel = [&](
+            const OccHandle<AIS_TextLabel>& label, std::string_view prefix, double deltaMm)
+    {
+        if (!label)
+            return;
+
+        const std::string str = componentText(deltaMm);
+        if (str.empty()) {
+            label->SetText(TCollection_ExtendedString());
+            return;
+        }
+
+        BaseMeasureDisplay::setTextLabel(label, fmt::format("{} {}", prefix, str));
+        BaseMeasureDisplay::adaptScale(label, config);
+    };
+    const auto groupText = [&](
+            std::string_view title,
+            QuantityLength length,
+            const gp_Pnt& from,
+            const gp_Pnt& to,
+            const OccHandle<AIS_TextLabel>& labelX,
+            const OccHandle<AIS_TextLabel>& labelY,
+            const OccHandle<AIS_TextLabel>& labelZ) -> std::string
+    {
+        const auto trLength = UnitSystem::translateLength(length, config.lengthUnit);
+        const auto strLength = BaseMeasureDisplay::text(trLength, config);
+        std::string axisLines;
+        const auto appendAxis = [&](const char* coloredName, double deltaMm) {
+            const std::string str = componentText(deltaMm);
+            if (str.empty())
+                return;
+
+            const auto tr = UnitSystem::translateLength(
+                        std::abs(deltaMm) * Quantity_Millimeter, config.lengthUnit);
+            axisLines += fmt::format(
+                        MeasureDisplayI18N::textIdTr("<br>{0}: {1}{2}"), coloredName, str, tr.strUnit);
+        };
+        appendAxis(axisLabelX, to.X() - from.X());
+        appendAxis(axisLabelY, to.Y() - from.Y());
+        appendAxis(axisLabelZ, to.Z() - from.Z());
+        setComponentLabel(labelX, "X", to.X() - from.X());
+        setComponentLabel(labelY, "Y", to.Y() - from.Y());
+        setComponentLabel(labelZ, "Z", to.Z() - from.Z());
+
+        std::string unitAndAxes = trLength.strUnit;
+        unitAndAxes += axisLines;
+        return fmt::format(
+            MeasureDisplayI18N::textIdTr("{0}: {1}{2}"),
+            title,
+            strLength,
+            unitAndAxes
+        );
+    };
+
+    const std::string segmentText = groupText(
+        MeasureDisplayI18N::textIdTr("Segment"),
+        segmentLength,
+        prev,
+        curr,
+        m_gfxSegmentXText,
+        m_gfxSegmentYText,
+        m_gfxSegmentZText);
+    const std::string fromStartText = groupText(
+        MeasureDisplayI18N::textIdTr("From start"),
+        pathLength,
+        start,
+        curr,
+        m_gfxFromStartXText,
+        m_gfxFromStartYText,
+        m_gfxFromStartZText);
+    this->setText(segmentText + "<br>" + fromStartText);
+
+    const auto strSegment = BaseMeasureDisplay::text(
+        UnitSystem::translateLength(segmentLength, config.lengthUnit), config);
+    BaseMeasureDisplay::setTextLabel(m_gfxSegmentText, strSegment);
+    BaseMeasureDisplay::adaptScale(m_gfxSegmentText, config);
+    if (m_gfxPathText) {
+        const auto strPath = BaseMeasureDisplay::text(
+            UnitSystem::translateLength(pathLength, config.lengthUnit), config);
+        BaseMeasureDisplay::setTextLabel(m_gfxPathText, strPath);
+        BaseMeasureDisplay::adaptScale(m_gfxPathText, config);
+    }
+}
+
+int MeasureDisplayPath::graphicsObjectsCount() const
+{
+    return static_cast<int>(m_gfxObjects.size());
+}
+
+GraphicsObjectPtr MeasureDisplayPath::graphicsObjectAt(int i) const
+{
+    if (i < 0 || i >= static_cast<int>(m_gfxObjects.size()))
+        return {};
+
+    return m_gfxObjects[static_cast<size_t>(i)];
 }
 
 // --

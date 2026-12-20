@@ -311,6 +311,60 @@ void TestMeasure::DistanceDisplay_AxisComponents_test()
     QCOMPARE(displayAlongX.graphicsObjectsCount(), 4);
 }
 
+void TestMeasure::PathDisplay_SegmentAndFromStart_test()
+{
+    MeasureDisplayConfig config;
+    const gp_Pnt origin{ 0, 0, 0 };
+
+    MeasurePath firstPoint;
+    firstPoint.points = { origin };
+    MeasureDisplayPath displayFirstPoint(firstPoint);
+    displayFirstPoint.update(config);
+    QVERIFY(displayFirstPoint.text().empty());
+    QCOMPARE(displayFirstPoint.graphicsObjectsCount(), 1);
+
+    MeasurePath oneStep;
+    oneStep.points = { origin, gp_Pnt{ 3, 4, 0 } };
+    MeasureDisplayPath displayOneStep(oneStep);
+    displayOneStep.update(config);
+    const QString textOneStep = QString::fromStdString(displayOneStep.text());
+    const int splitOne = textOneStep.indexOf("From start:");
+    QVERIFY(splitOne > 0);
+    const QString segmentOne = textOneStep.left(splitOne);
+    const QString fromStartOne = textOneStep.mid(splitOne);
+    QVERIFY(segmentOne.contains("Segment: 5mm"));
+    QVERIFY(segmentOne.contains("#FF5500\">X</font>: 3mm"));
+    QVERIFY(segmentOne.contains("#55FF00\">Y</font>: 4mm"));
+    QVERIFY(!segmentOne.contains("#0077FF\">Z</font>:"));
+    QVERIFY(fromStartOne.startsWith("From start: 5mm"));
+    QVERIFY(fromStartOne.contains("#FF5500\">X</font>: 3mm"));
+    QVERIFY(fromStartOne.contains("#55FF00\">Y</font>: 4mm"));
+    QVERIFY(!fromStartOne.contains("#0077FF\">Z</font>:"));
+    QCOMPARE(displayOneStep.graphicsObjectsCount(), 8);
+
+    // (0,0,0) -> (3,0,0) -> (3,4,0). Straight line from the start is 5mm.
+    // Path length is 3 + 4 = 7mm. From-start X/Y are the coordinate deltas.
+    MeasurePath twoSteps;
+    twoSteps.points = { origin, gp_Pnt{ 3, 0, 0 }, gp_Pnt{ 3, 4, 0 } };
+    MeasureDisplayPath displayTwoSteps(twoSteps);
+    displayTwoSteps.update(config);
+    const QString textTwoSteps = QString::fromStdString(displayTwoSteps.text());
+    const int splitTwo = textTwoSteps.indexOf("From start:");
+    QVERIFY(splitTwo > 0);
+    const QString segmentTwo = textTwoSteps.left(splitTwo);
+    const QString fromStartTwo = textTwoSteps.mid(splitTwo);
+    QVERIFY(segmentTwo.contains("Segment: 4mm"));
+    QVERIFY(!segmentTwo.contains("#FF5500\">X</font>:"));
+    QVERIFY(segmentTwo.contains("#55FF00\">Y</font>: 4mm"));
+    QVERIFY(!segmentTwo.contains("#0077FF\">Z</font>:"));
+    QVERIFY(fromStartTwo.startsWith("From start: 7mm"));
+    QVERIFY(!fromStartTwo.contains("From start: 5mm"));
+    QVERIFY(fromStartTwo.contains("#FF5500\">X</font>: 3mm"));
+    QVERIFY(fromStartTwo.contains("#55FF00\">Y</font>: 4mm"));
+    QVERIFY(!fromStartTwo.contains("#0077FF\">Z</font>:"));
+    QCOMPARE(displayTwoSteps.graphicsObjectsCount(), 11);
+}
+
 } // namespace Mayo
 
 QTEST_APPLESS_MAIN(Mayo::TestMeasure)

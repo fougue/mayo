@@ -194,6 +194,40 @@ private:
 };
 
 // --
+// -- Path
+// --
+
+// Multi-step path. Each segment is drawn like a distance. The text lists the latest
+// segment, then the running path from the first point. From-start total is the sum of
+// the segment lengths, not the straight line from the first point to the current one.
+class MeasureDisplayPath : public BaseMeasureDisplay {
+public:
+    explicit MeasureDisplayPath(const MeasurePath& path);
+
+    void update(const MeasureDisplayConfig& config) override;
+    int graphicsObjectsCount() const override;
+    GraphicsObjectPtr graphicsObjectAt(int i) const override;
+
+private:
+    MeasurePath m_path;
+    std::vector<GraphicsObjectPtr> m_gfxObjects;
+    OccHandle<AIS_TextLabel> m_gfxSegmentText{new AIS_TextLabel};
+    OccHandle<AIS_TextLabel> m_gfxPathText;
+    OccHandle<AIS_Line> m_gfxSegmentX;
+    OccHandle<AIS_Line> m_gfxSegmentY;
+    OccHandle<AIS_Line> m_gfxSegmentZ;
+    OccHandle<AIS_TextLabel> m_gfxSegmentXText;
+    OccHandle<AIS_TextLabel> m_gfxSegmentYText;
+    OccHandle<AIS_TextLabel> m_gfxSegmentZText;
+    OccHandle<AIS_Line> m_gfxFromStartX;
+    OccHandle<AIS_Line> m_gfxFromStartY;
+    OccHandle<AIS_Line> m_gfxFromStartZ;
+    OccHandle<AIS_TextLabel> m_gfxFromStartXText;
+    OccHandle<AIS_TextLabel> m_gfxFromStartYText;
+    OccHandle<AIS_TextLabel> m_gfxFromStartZText;
+};
+
+// --
 // -- Angle
 // --
 
