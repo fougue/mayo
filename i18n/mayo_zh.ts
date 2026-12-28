@@ -560,12 +560,12 @@ If activated, deflection used for the polygonalisation of each edge will be `Cho
         <location filename="../src/app/commands_file.cpp" line="55"/>
         <source>%1 files(%2)</source>
         <extracomment>%1 is the format identifier and %2 is the file filters string</extracomment>
-        <translation>%1 文件（%2）</translation>
+        <translation>%1 文件(%2)</translation>
     </message>
     <message>
         <location filename="../src/app/commands_file.cpp" line="97"/>
         <source>All files(*.*)</source>
-        <translation>所有文件（*.*）</translation>
+        <translation>所有文件(*.*)</translation>
     </message>
     <message>
         <location filename="../src/app/commands_file.cpp" line="102"/>
@@ -967,7 +967,7 @@ If activated, deflection used for the polygonalisation of each edge will be `Cho
         <location filename="../src/app/dialog_options.cpp" line="350"/>
         <location filename="../src/app/dialog_options.cpp" line="373"/>
         <source>INI files(*.ini)</source>
-        <translation>INI 文件（*.ini）</translation>
+        <translation>INI 文件(*.ini)</translation>
     </message>
     <message>
         <location filename="../src/app/dialog_options.cpp" line="357"/>
@@ -1054,7 +1054,7 @@ If activated, deflection used for the polygonalisation of each edge will be `Cho
     <message>
         <location filename="../src/app/dialog_save_image_view.cpp" line="68"/>
         <source>%1 files(*.%2)</source>
-        <translation>%1 文件（*.%2）</translation>
+        <translation>%1 文件(*.%2)</translation>
     </message>
     <message>
         <location filename="../src/app/dialog_save_image_view.cpp" line="75"/>
