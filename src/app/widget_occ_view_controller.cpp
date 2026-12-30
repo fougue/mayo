@@ -15,6 +15,7 @@
 #include <QtGui/QPixmap>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QWheelEvent>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QRubberBand>
 #include <QtWidgets/QStyleFactory>
 #include <algorithm>
@@ -112,10 +113,16 @@ bool WidgetOccViewController::eventFilter(QObject* watched, QEvent* event)
 
     if (event->type() == QEvent::Enter) {
         m_inputSequence.clear();
-        if (m_useKeyboardGrab)
+        if (m_useKeyboardGrab) {
             m_occView->widget()->grabKeyboard();
-        else
-            m_occView->widget()->setFocus(Qt::OtherFocusReason);
+        }
+        else {
+            // Don't interrupt text input: losing focus would validate partial values
+            const QWidget* focus = QApplication::focusWidget();
+            const bool isTextInput = focus && focus->testAttribute(Qt::WA_InputMethodEnabled);
+            if (!isTextInput)
+                m_occView->widget()->setFocus(Qt::OtherFocusReason);
+        }
 
         return false;
     }
