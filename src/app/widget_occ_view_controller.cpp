@@ -10,10 +10,12 @@
 
 #include <QtCore/QElapsedTimer>
 #include <QtGui/QCursor>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QWheelEvent>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QRubberBand>
 #include <QtWidgets/QStyleFactory>
 #include <algorithm>
@@ -88,6 +90,13 @@ WidgetOccViewController::WidgetOccViewController(IWidgetOccView* occView)
       m_actionMatcher(createActionMatcher(m_navigStyle, m_inputSequence))
 {
     m_occView->widget()->installEventFilter(this);
+    // On X11/xcb, QWidget::grabKeyboard() calls XGrabKeyboard() which captures keyboard input
+    // globally at the X server level and breaks OS/application global shortcuts (see issue #419).
+    // Use local widget focus on xcb instead.
+    m_useKeyboardGrab = QGuiApplication::platformName() != QLatin1String("xcb");
+    if (!m_useKeyboardGrab)
+        m_occView->widget()->setFocusPolicy(Qt::StrongFocus);
+
     m_inputSequence.setPrePushCallback([=](Input in) { m_actionMatcher->onInputPrePush(in); });
     m_inputSequence.setPreReleaseCallback([=](Input in) { m_actionMatcher->onInputPreRelease(in); });
     m_inputSequence.setClearCallback([=] { m_actionMatcher->onInputCleared(); });
@@ -104,11 +113,25 @@ bool WidgetOccViewController::eventFilter(QObject* watched, QEvent* event)
 
     if (event->type() == QEvent::Enter) {
         m_inputSequence.clear();
-        m_occView->widget()->grabKeyboard();
+        if (m_useKeyboardGrab) {
+            m_occView->widget()->grabKeyboard();
+        }
+        else {
+            // Don't interrupt text input: losing focus would validate partial values
+            const QWidget* focus = QApplication::focusWidget();
+            const bool isTextInput = focus && focus->testAttribute(Qt::WA_InputMethodEnabled);
+            if (!isTextInput)
+                m_occView->widget()->setFocus(Qt::OtherFocusReason);
+        }
+
         return false;
     }
     else if (event->type() == QEvent::Leave) {
-        m_occView->widget()->releaseKeyboard();
+        if (m_useKeyboardGrab)
+            m_occView->widget()->releaseKeyboard();
+        else if (m_occView->widget()->hasFocus())
+            m_occView->widget()->clearFocus();
+
         return false;
     }
 
