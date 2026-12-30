@@ -9,6 +9,9 @@
 #include <AIS_ViewController.hxx>
 #include <Graphic3d_Camera.hxx>
 #include <V3d_View.hxx>
+#include <gp_Ax1.hxx>
+#include <gp_Trsf.hxx>
+#include <gp_Vec.hxx>
 
 #include <algorithm>
 #include <cmath>
@@ -42,7 +45,54 @@ public:
     OccHandle<Graphic3d_Camera> m_cameraBackup;
     Position m_posRubberBandStart = {};
     AisViewControllerImpl m_aisViewCtrl;
+    gp_Pnt m_spaceMousePivot;
+    SpaceMouseOptions m_spaceMouseOptions;
 };
+
+namespace {
+
+// Speeds of 3D mouse navigation, when cap is at full deflection
+constexpr double SpaceMouse_RotationSpeed = 3.; // radians per second
+constexpr double SpaceMouse_PanSpeed = 1.; // view size per second
+constexpr double SpaceMouse_ZoomSpeed = 2.; // exponential zoom rate per second
+
+SpaceMouseMotion filterSpaceMouseMotion(SpaceMouseMotion motion, const SpaceMouseOptions& options)
+{
+    double* axes[] = { &motion.tx, &motion.ty, &motion.tz, &motion.rx, &motion.ry, &motion.rz };
+
+    // Dead zone, values are rescaled so the output still covers range [-1, 1]
+    const double deadZone = std::clamp(options.deadZone, 0., 0.95);
+    for (double* axis : axes) {
+        const double magnitude = std::max(0., (std::abs(*axis) - deadZone) / (1. - deadZone));
+        *axis = std::copysign(magnitude, *axis);
+    }
+
+    if (options.invertTranslation) {
+        motion.tx = -motion.tx;
+        motion.ty = -motion.ty;
+        motion.tz = -motion.tz;
+    }
+
+    if (options.invertRotation) {
+        motion.rx = -motion.rx;
+        motion.ry = -motion.ry;
+        motion.rz = -motion.rz;
+    }
+
+    if (options.dominantAxisOnly) {
+        double* axisMax = *std::max_element(std::begin(axes), std::end(axes), [](double* a, double* b) {
+            return std::abs(*a) < std::abs(*b);
+        });
+        for (double* axis : axes) {
+            if (axis != axisMax)
+                *axis = 0.;
+        }
+    }
+
+    return motion;
+}
+
+} // namespace
 
 V3dViewController::V3dViewController(const OccHandle<V3d_View>& view)
     : d(new Private)
@@ -90,6 +140,88 @@ double V3dViewController::instantZoomFactor() const
 void V3dViewController::setInstantZoomFactor(double factor)
 {
     d->m_instantZoomFactor = factor;
+}
+
+void V3dViewController::spaceMouseMove(const SpaceMouseMotion& rawMotion, double timeStep)
+{
+    const SpaceMouseMotion motion = filterSpaceMouseMotion(rawMotion, d->m_spaceMouseOptions);
+    timeStep *= d->m_spaceMouseOptions.sensitivity;
+    if (motion.isIdle()) {
+        this->spaceMouseStop();
+        return;
+    }
+
+    if (this->currentDynamicAction() != DynamicAction::SpaceMouse) {
+        this->stopDynamicAction();
+        this->startDynamicAction(DynamicAction::SpaceMouse);
+        d->m_spaceMousePivot = d->m_view->GravityPoint();
+    }
+
+    const OccHandle<Graphic3d_Camera>& camera = d->m_view->Camera();
+    const gp_Dir dirView = camera->Direction();
+    const gp_Dir dirUp = camera->Up();
+    const gp_Dir dirRight = dirView.Crossed(dirUp);
+    const gp_Pnt& pivot = d->m_spaceMousePivot;
+
+    // The model follows the cap, so the camera is moved the opposite way
+    // Rotation
+    //     twist cap clockwise(+rz) -> model spins clockwise around screen vertical axis
+    //     tilt cap backward(+rx) -> model top comes towards the user
+    //     roll cap to the left(+ry) -> model rolls counter-clockwise on screen
+    gp_Trsf trsf;
+    const double rotAngle = SpaceMouse_RotationSpeed * timeStep;
+    auto fnRotate = [&](const gp_Dir& axisDir, double angle) {
+        if (angle != 0.) {
+            gp_Trsf trsfRot;
+            trsfRot.SetRotation(gp_Ax1(pivot, axisDir), angle);
+            trsf = trsfRot * trsf;
+        }
+    };
+    fnRotate(dirUp, motion.rz * rotAngle);
+    fnRotate(dirRight, -motion.rx * rotAngle);
+    fnRotate(dirView, motion.ry * rotAngle);
+
+    // Panning
+    //     push cap to the right(+tx) -> model moves to the right
+    //     push cap down(+tz) -> model moves down
+    const gp_XYZ viewSize = camera->ViewDimensions();
+    const double panRatio = SpaceMouse_PanSpeed * timeStep;
+    const gp_Vec vecPan =
+        gp_Vec(dirRight) * (-motion.tx * viewSize.X() * panRatio)
+        + gp_Vec(dirUp) * (motion.tz * viewSize.Y() * panRatio);
+    if (vecPan.SquareMagnitude() > 0.) {
+        gp_Trsf trsfPan;
+        trsfPan.SetTranslation(vecPan);
+        trsf = trsfPan * trsf;
+    }
+
+    camera->Transform(trsf);
+
+    // Zoom
+    //     pull cap towards the user(+ty) -> zoom in
+    if (motion.ty != 0.)
+        camera->SetScale(camera->Scale() * std::exp(-motion.ty * SpaceMouse_ZoomSpeed * timeStep));
+
+    d->m_view->AutoZFit();
+    this->redrawView();
+    if (motion.ty != 0.)
+        this->signalViewScaled.send();
+}
+
+const SpaceMouseOptions& V3dViewController::spaceMouseOptions() const
+{
+    return d->m_spaceMouseOptions;
+}
+
+void V3dViewController::setSpaceMouseOptions(const SpaceMouseOptions& options)
+{
+    d->m_spaceMouseOptions = options;
+}
+
+void V3dViewController::spaceMouseStop()
+{
+    if (this->currentDynamicAction() == DynamicAction::SpaceMouse)
+        this->stopDynamicAction();
 }
 
 void V3dViewController::startDynamicAction(DynamicAction dynAction)

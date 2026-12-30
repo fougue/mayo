@@ -522,6 +522,16 @@ void WidgetMainControl::onGuiDocumentAdded(GuiDocument* guiDoc)
     auto widgetCtrl = widget->controller();
     widgetCtrl->setInstantZoomFactor(appProps->instantZoomFactor);
     widgetCtrl->setNavigationStyle(appProps->navigationStyle);
+    auto fnApplySpaceMouseOptions = [=]{
+        SpaceMouseOptions options;
+        options.sensitivity = appProps->spaceMouseSensitivity.value() / 100.;
+        options.deadZone = appProps->spaceMouseDeadZone.value() / 100.;
+        options.dominantAxisOnly = appProps->spaceMouseDominantAxisOnly.value();
+        options.invertTranslation = appProps->spaceMouseInvertTranslation.value();
+        options.invertRotation = appProps->spaceMouseInvertRotation.value();
+        widgetCtrl->setSpaceMouseOptions(options);
+    };
+    fnApplySpaceMouseOptions();
     if (appProps->defaultShowOriginTrihedron) {
         guiDoc->toggleOriginTrihedronVisibility();
         gfxScene->redraw();
@@ -535,6 +545,14 @@ void WidgetMainControl::onGuiDocumentAdded(GuiDocument* guiDoc)
                 widgetCtrl->setNavigationStyle(appProps->navigationStyle);
             else if (setting == &appProps->viewCubeCorner)
                 guiDoc->setViewTrihedronCorner(appProps->graphicsViewCubeCornerValue());
+            else if (setting == &appProps->spaceMouseSensitivity
+                     || setting == &appProps->spaceMouseDeadZone
+                     || setting == &appProps->spaceMouseDominantAxisOnly
+                     || setting == &appProps->spaceMouseInvertTranslation
+                     || setting == &appProps->spaceMouseInvertRotation)
+            {
+                fnApplySpaceMouseOptions();
+            }
         }
     );
     // NOTE
