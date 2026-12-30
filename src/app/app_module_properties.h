@@ -67,6 +67,7 @@ public:
     PropertyEnum<UnitSystem::Schema> unitSystemSchema{ this, textId("schema") };
     // Application
     PropertyEnumeration language;
+    PropertyEnumeration theme;
     PropertyRecentFiles recentFiles{ this, textId("recentFiles") };
     PropertyFilePath lastOpenDir{ this, textId("lastOpenFolder") };
     PropertyString lastSelectedFormatFilter{ this, textId("lastSelectedFormatFilter") };

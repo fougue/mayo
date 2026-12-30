@@ -26,6 +26,7 @@
 #include "../qtbackend/qsettings_storage.h"
 #include "../qtcommon/filepath_conv.h"
 #include "../qtcommon/log_message_handler.h"
+#include "../qtcommon/qstring_conv.h"
 #include "../qtcommon/qtcore_utils.h"
 #include "app_module.h"
 #include "app_module_properties.h"
@@ -74,7 +75,7 @@ namespace {
 
 // Stores arguments(options) passed at command line
 struct CommandLineArguments {
-    QString themeName;
+    QString themeName; // Empty if not specified
     FilePath filepathSettings;
     FilePath filepathLog;
     bool includeDebugLogs = true;
@@ -139,7 +140,6 @@ static CommandLineArguments processCommandLine()
     cmdParser.process(QCoreApplication::arguments());
 
     // Retrieve arguments
-    args.themeName = "dark";
     if (cmdParser.isSet(cmdOptionTheme))
         args.themeName = cmdParser.value(cmdOptionTheme);
 
@@ -393,10 +393,17 @@ static int runApp(QCoreApplication* qtApp)
     WidgetModelTree::addPrototypeBuilder(std::make_unique<WidgetModelTreeBuilder_Mesh>());
     WidgetModelTree::addPrototypeBuilder(std::make_unique<WidgetModelTreeBuilder_Xde>());
 
-    // Create theme
-    globalTheme.reset(createTheme(args.themeName));
+    // Create theme, command line option takes precedence over application settings
+    QString themeName = args.themeName;
+    if (themeName.isEmpty()) {
+        const auto& propTheme = appModule->properties()->theme;
+        appModule->settings()->loadProperty(&propTheme); // Settings aren't loaded yet at this point
+        themeName = to_QString(propTheme.valueName());
+    }
+
+    globalTheme.reset(createTheme(themeName));
     if (!globalTheme)
-        fnCriticalExit(Main::tr("Failed to load theme '%1'").arg(args.themeName));
+        fnCriticalExit(Main::tr("Failed to load theme '%1'").arg(themeName));
 
     mayoTheme()->setup();
     const QColor bkgGradientStart = mayoTheme()->color(Theme::Color::View3d_BackgroundGradientStart);

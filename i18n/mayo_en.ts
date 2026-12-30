@@ -216,6 +216,26 @@
 <context>
     <name>Mayo::AppModuleProperties</name>
     <message>
+        <location filename="../src/app/app_module_properties.cpp" line="55"/>
+        <source>theme</source>
+        <translation>Theme</translation>
+    </message>
+    <message>
+        <location filename="../src/app/app_module_properties.cpp" line="38"/>
+        <source>dark</source>
+        <translation>Dark</translation>
+    </message>
+    <message>
+        <location filename="../src/app/app_module_properties.cpp" line="39"/>
+        <source>classic</source>
+        <translation>Classic</translation>
+    </message>
+    <message>
+        <location filename="../src/app/app_module_properties.cpp" line="206"/>
+        <source>Theme used for the application UI. Change will take effect after application restart</source>
+        <translation></translation>
+    </message>
+    <message>
         <location filename="../src/app/app_module_properties.cpp" line="43"/>
         <source>language</source>
         <translation>Language</translation>
